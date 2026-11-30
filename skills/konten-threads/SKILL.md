@@ -1,7 +1,7 @@
 ---
 name: konten-threads
 description: Riset topik tren sesuai tema akun, buat konten Threads berbahasa Indonesia lengkap dengan visual, lalu posting otomatis ke Threads. Dipakai oleh cron (dua akun dengan tema & jadwal sendiri, keduanya otomatis tanpa usulan: @lantip.ai.id 7 slot, @nasir19noor 6 slot/hari termasuk slot mingguan), oleh permintaan tema dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.17.0
+version: 1.18.0
 metadata:
   openclaw:
     requires:
@@ -277,6 +277,15 @@ lebih dari satu yang menunggu, tanyakan yang mana — jangan menebak. Konfirmasi
 ```bash
 {SKILL_DIR}/scripts/jalankan post_threads --slot <slot>
 ```
+- **Jalankan tepat satu kali per slot, jangan pernah diulang.** Utas panjang butuh 1–3 menit. Jika perintahnya
+  pindah ke latar belakang atau terlihat diam, **tunggu sampai prosesnya selesai** (pantau proses/log-nya), jangan
+  menjalankan perintah yang sama lagi. Skrip mengunci slot (`memposting`) sebelum memanggil API, jadi run kedua
+  akan berhenti dengan kode 2 "sedang/sudah diposting oleh proses lain". Itu **bukan** kegagalan: cek
+  `{SKILL_DIR}/scripts/jalankan antrian status` beberapa menit kemudian dan laporkan tautannya. Jangan kirim pesan
+  "belum disetujui".
+- Status `gagal` (terhenti setelah sebagian postingan terbit): jangan diulang. Kirim WA ke pemilik berisi output
+  error skrip (jumlah postingan yang sudah terbit, akunnya). Pemilik mengecek Threads, lalu boleh membalas `OK <kode> 1`
+  (= `antrian setujui`) untuk posting ulang.
 - Skrip hanya memposting opsi yang **sudah disetujui**. Jika belum ada yang disetujui, skrip keluar dengan kode 2 → kirim WA:
   "⏰ Slot <slot> (@handle) belum disetujui, tidak diposting. Balas OK <kode> n untuk posting sekarang."
   Jika slot itu sudah dilewati (`skip`), cukup balasan singkat tanpa pesan WA. Slot otomatis yang belum punya

@@ -169,12 +169,28 @@ SQLite-only beyond `INSERT OR REPLACE` / `ON CONFLICT`).
 
 **Queue** (`antrian.py`): one JSON file per WIB date in
 `$KONTEN_DATA_DIR` (default `~/.openclaw/workspace/konten-threads/antrian/`).
-Each slot: `status` ∈ `menunggu → disetujui → terposting` (or `dilewati`),
+Each slot: `status` ∈ `menunggu → disetujui → memposting → terposting`
+(or `dilewati`, or `gagal`),
 `disetujui` = 1-based option number, `opsi` = list of
 `{topik, kategori, tag, posts[], gambar, sumber[], format?}`. A revision of
 the approved option drops the approval. `simpan` validates every post
 against the **500-character Threads limit** (counted as Threads counts —
-see `panjang_threads`).
+see `panjang_threads`). Every read-modify-write of a day file runs under
+`antrian.kunci(tanggal)` (`fcntl.flock` on `.<tanggal>.lock`; no-op on
+Windows), so concurrent cron jobs don't clobber each other.
+
+**No double posts** (SKILL 1.18.0): a long thread takes 1–3 min to post, and
+the slot used to become `terposting` only at the end, so a second run in that
+window (the agent re-running a command OpenClaw had backgrounded, or a
+duplicated "Threads posting" cron job) posted the whole thread again.
+`post_threads` now calls `antrian.klaim_posting` first, which flips
+`disetujui → memposting` under the lock; any other run sees `memposting` and
+exits 2. Media ids are saved after each post. A failure before any publish
+request was sent reverts to `disetujui` (safe to retry); after one was sent
+it becomes `gagal` with `galat`, and is never retried automatically — the
+owner checks Threads and re-approves with `setujui`. `simpan`/`ganti` refuse
+`memposting`/`gagal`; `setujui`/`skip` refuse a live `memposting` but accept
+one older than `MACET_MENIT` (15) as stale.
 
 **Posting** (`post_threads.py`, stdlib only): the image is uploaded to
 **imgbb** (Threads must fetch it from a public URL), each post becomes a

@@ -26,6 +26,7 @@ selalu ke akun pemilik slotnya; slot manual: `--akun`, default `utama`.
 Lokasi data: $KONTEN_DATA_DIR atau ~/.openclaw/workspace/konten-threads/antrian
 """
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
@@ -281,6 +282,43 @@ def tulis(data: dict) -> None:
     tmp.replace(p)
 
 
+try:
+    import fcntl
+except ImportError:  # Windows (uji lokal): tanpa kunci antar-proses
+    fcntl = None
+
+
+@contextlib.contextmanager
+def kunci(tanggal: str):
+    """Kunci eksklusif antar-proses selama baca-ubah-tulis file antrian tanggal itu, agar dua proses
+    (mis. dua job posting slot yang sama, atau posting + simpan) tidak saling menimpa."""
+    DATA.mkdir(parents=True, exist_ok=True)
+    with open(DATA / f".{tanggal}.lock", "a") as f:
+        if fcntl:
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
+# Status `memposting` yang lebih tua dari ini dianggap macet (proses mati di tengah jalan): pemilik boleh
+# `setujui`/`skip` lagi setelah mengecek Threads. post_threads sendiri tidak pernah mengulang otomatis.
+MACET_MENIT = 15
+
+
+def sedang_diposting(s: dict) -> bool:
+    """Slot sedang diposting oleh proses lain (status memposting yang belum macet)?"""
+    if (s or {}).get("status") != "memposting":
+        return False
+    try:
+        mulai = dt.datetime.fromisoformat(s.get("mulai_posting", ""))
+    except ValueError:
+        return True
+    return dt.datetime.now(WIB) - mulai < dt.timedelta(minutes=MACET_MENIT)
+
+
 def validasi_opsi(o: dict, slot: str, idx: int) -> list:
     err = []
     posts = o.get("posts")
@@ -379,13 +417,19 @@ def cmd_simpan(a):
     otomatis = slot_otomatis(a.slot)
     if otomatis and len(opsi) != 1:
         sys.exit(f"Slot {a.slot} otomatis (akun {a.akun}, tanpa usulan): simpan tepat 1 opsi, bukan {len(opsi)}.")
-    d = muat(a.tanggal)
-    if d["slot"].get(a.slot, {}).get("status") == "terposting":
-        sys.exit(f"Slot {a.slot} sudah terposting hari ini.")
-    d["slot"][a.slot] = {"status": "disetujui" if otomatis else "menunggu", "disetujui": 1 if otomatis else None,
-                         "opsi": opsi, "akun": a.akun, "jadwal": a.jadwal or None, "otomatis": otomatis,
-                         "dibuat": dt.datetime.now(WIB).isoformat(timespec="seconds")}
-    tulis(d)
+    with kunci(a.tanggal):
+        d = muat(a.tanggal)
+        lama = d["slot"].get(a.slot, {})
+        if lama.get("status") == "terposting":
+            sys.exit(f"Slot {a.slot} sudah terposting hari ini.")
+        if lama.get("status") in ("memposting", "gagal"):
+            sys.exit(f"Slot {a.slot} berstatus {lama['status']} (posting sudah dimulai) — cek Threads dulu; "
+                     f"pemilik bisa `setujui` atau `skip` setelahnya.")
+        d["slot"][a.slot] = {"status": "disetujui" if otomatis else "menunggu",
+                             "disetujui": 1 if otomatis else None,
+                             "opsi": opsi, "akun": a.akun, "jadwal": a.jadwal or None, "otomatis": otomatis,
+                             "dibuat": dt.datetime.now(WIB).isoformat(timespec="seconds")}
+        tulis(d)
     if otomatis:
         print(f"Tersimpan & disetujui otomatis: {a.tanggal} slot {a.slot} (akun {a.akun}), posting {jam_slot(a.slot)}.")
     else:
@@ -408,41 +452,55 @@ def cmd_ganti(a):
     err = validasi_opsi(o, a.slot, a.opsi)
     if err:
         sys.exit("GAGAL VALIDASI:\n- " + "\n- ".join(err))
-    d = muat(a.tanggal)
-    s = ambil_slot(d, a.slot)
-    if not 1 <= a.opsi <= len(s["opsi"]):
-        sys.exit(f"Opsi {a.opsi} tidak ada (1–{len(s['opsi'])}).")
-    s["opsi"][a.opsi - 1] = o
-    if s.get("otomatis"):
-        tulis(d)  # slot otomatis tetap disetujui
-        print(f"Opsi {a.opsi} slot {a.slot} diperbarui, tetap diposting otomatis {jam_slot(a.slot)}.")
-        return
-    if s.get("disetujui") == a.opsi and s["status"] == "disetujui":
-        s["status"] = "menunggu"  # revisi membatalkan persetujuan lama
-        s["disetujui"] = None
-    tulis(d)
+    with kunci(a.tanggal):
+        d = muat(a.tanggal)
+        s = ambil_slot(d, a.slot)
+        if s["status"] in ("terposting", "memposting", "gagal"):
+            sys.exit(f"Slot {a.slot} berstatus {s['status']}, tidak bisa direvisi.")
+        if not 1 <= a.opsi <= len(s["opsi"]):
+            sys.exit(f"Opsi {a.opsi} tidak ada (1–{len(s['opsi'])}).")
+        s["opsi"][a.opsi - 1] = o
+        if s.get("otomatis"):
+            tulis(d)  # slot otomatis tetap disetujui
+            print(f"Opsi {a.opsi} slot {a.slot} diperbarui, tetap diposting otomatis {jam_slot(a.slot)}.")
+            return
+        if s.get("disetujui") == a.opsi and s["status"] == "disetujui":
+            s["status"] = "menunggu"  # revisi membatalkan persetujuan lama
+            s["disetujui"] = None
+        tulis(d)
     print(f"Opsi {a.opsi} slot {a.slot} diperbarui. Perlu persetujuan ulang.")
 
 
 def cmd_setujui(a):
-    d = muat(a.tanggal)
-    s = ambil_slot(d, a.slot)
-    if s["status"] == "terposting":
-        sys.exit(f"Slot {a.slot} sudah terposting.")
-    if not 1 <= a.opsi <= len(s["opsi"]):
-        sys.exit(f"Opsi {a.opsi} tidak ada (1–{len(s['opsi'])}).")
-    s["status"], s["disetujui"] = "disetujui", a.opsi
-    if a.jadwal:
-        s["jadwal"] = a.jadwal
-    tulis(d)
+    with kunci(a.tanggal):
+        d = muat(a.tanggal)
+        s = ambil_slot(d, a.slot)
+        if s["status"] == "terposting":
+            sys.exit(f"Slot {a.slot} sudah terposting.")
+        if sedang_diposting(s):
+            sys.exit(f"Slot {a.slot} sedang diposting (sejak {s.get('mulai_posting')}).")
+        if not 1 <= a.opsi <= len(s["opsi"]):
+            sys.exit(f"Opsi {a.opsi} tidak ada (1–{len(s['opsi'])}).")
+        # Dari `gagal`/`memposting` macet: pemilik sudah mengecek Threads dan mengizinkan posting ulang.
+        s["status"], s["disetujui"] = "disetujui", a.opsi
+        for k in ("mulai_posting", "galat", "media_ids"):
+            s.pop(k, None)
+        if a.jadwal:
+            s["jadwal"] = a.jadwal
+        tulis(d)
     print(f"Disetujui: slot {a.slot} opsi {a.opsi}, posting {jam_slot(a.slot, s)}.")
 
 
 def cmd_skip(a):
-    d = muat(a.tanggal)
-    s = d["slot"].setdefault(a.slot, {"opsi": []})
-    s["status"], s["disetujui"] = "dilewati", None
-    tulis(d)
+    with kunci(a.tanggal):
+        d = muat(a.tanggal)
+        s = d["slot"].setdefault(a.slot, {"opsi": []})
+        if s.get("status") == "terposting":
+            sys.exit(f"Slot {a.slot} sudah terposting.")
+        if sedang_diposting(s):
+            sys.exit(f"Slot {a.slot} sedang diposting (sejak {s.get('mulai_posting')}), tidak bisa dilewati.")
+        s["status"], s["disetujui"] = "dilewati", None
+        tulis(d)
     print(f"Slot {a.slot} dilewati.")
 
 
@@ -462,6 +520,9 @@ def cmd_status(a):
             info += f" (opsi {s['disetujui']}: {s['opsi'][s['disetujui'] - 1].get('topik', '')})"
         if s.get("tautan"):
             info += f" → {s['tautan']}"
+        if s["status"] in ("memposting", "gagal"):
+            info += f" ({len(s.get('media_ids') or [])} postingan terbit" + (
+                f"; {s['galat']})" if s.get("galat") else f", mulai {s.get('mulai_posting')})")
         print(f"- {sl} ({jam}): {info}")
 
 
@@ -537,12 +598,56 @@ def cmd_jadwal(a):
                   f"dibuat {jam_buat(s) if akun in OTOMATIS else '-'}")
 
 
+def klaim_posting(tanggal: str, slot: str) -> dict:
+    """Ubah status slot `disetujui` → `memposting` secara atomik (di bawah kunci), sebelum apa pun dikirim ke
+    Threads. Proses kedua untuk slot yang sama (job cron dobel, agen menjalankan ulang perintah yang masih
+    berjalan) melihat `memposting` dan berhenti — inilah pencegah posting ganda. Keluar dengan kode 2 bila slot
+    tidak bisa diposting."""
+    with kunci(tanggal):
+        d = muat(tanggal)
+        s = d["slot"].get(slot)
+        if not s:
+            print(f"Belum ada usulan slot {slot} ({tanggal})."); sys.exit(2)
+        if s["status"] == "memposting":
+            print(f"Slot {slot} sedang/sudah diposting oleh proses lain (mulai {s.get('mulai_posting')}). "
+                  f"JANGAN dijalankan ulang — cek `antrian status` atau Threads."); sys.exit(2)
+        if s["status"] == "gagal":
+            print(f"Slot {slot} gagal di tengah posting ({len(s.get('media_ids') or [])} postingan sudah terbit). "
+                  f"Tidak diulang otomatis; pemilik mengecek Threads lalu `setujui` bila ingin posting ulang.")
+            sys.exit(2)
+        if s["status"] != "disetujui":
+            print(f"Slot {slot} berstatus '{s['status']}', tidak diposting."); sys.exit(2)
+        s.update(status="memposting", mulai_posting=dt.datetime.now(WIB).isoformat(timespec="seconds"),
+                 media_ids=[])
+        tulis(d)
+        return s
+
+
+def _ubah_slot(tanggal: str, slot: str, **kolom) -> None:
+    with kunci(tanggal):
+        d = muat(tanggal)
+        d["slot"][slot].update(**kolom)
+        tulis(d)
+
+
+def catat_media(tanggal, slot, ids):
+    """Simpan media id yang sudah terbit (dipanggil setelah tiap postingan)."""
+    _ubah_slot(tanggal, slot, media_ids=list(ids))
+
+
+def batal_posting(tanggal, slot):
+    """Gagal sebelum ada yang terbit: kembali `disetujui`, aman diulang."""
+    _ubah_slot(tanggal, slot, status="disetujui", mulai_posting=None)
+
+
+def gagal_posting(tanggal, slot, ids, galat):
+    """Gagal setelah (mungkin) ada yang terbit: `gagal`, tidak boleh diulang otomatis."""
+    _ubah_slot(tanggal, slot, status="gagal", media_ids=list(ids), galat=str(galat)[:500])
+
+
 def tandai_terposting(tanggal, slot, tautan, ids):
-    d = muat(tanggal)
-    s = d["slot"][slot]
-    s.update(status="terposting", tautan=tautan, media_ids=ids,
-             diposting=dt.datetime.now(WIB).isoformat(timespec="seconds"))
-    tulis(d)
+    _ubah_slot(tanggal, slot, status="terposting", tautan=tautan, media_ids=list(ids),
+               diposting=dt.datetime.now(WIB).isoformat(timespec="seconds"))
 
 
 def main():

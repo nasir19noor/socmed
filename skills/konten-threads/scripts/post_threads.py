@@ -14,7 +14,11 @@ tertentu (antrian.JADWAL: jam08 … jam20 = bisnis, u… = utama).
 Postingan pertama tanpa gambar: `polling` di opsi → poll_attachment; URL di teks → link_attachment.
 
 Env: THREADS_USER_ID[_AKUN], THREADS_ACCESS_TOKEN[_AKUN], IMGBB_API_KEY (untuk hosting gambar)
-Kode keluar: 0 sukses, 2 belum disetujui/sudah diposting/dilewati, 1 error.
+Kode keluar: 0 sukses, 2 belum disetujui/sudah diposting/sedang diposting/dilewati/gagal sebelumnya, 1 error.
+
+Anti posting ganda: sebelum memanggil API, slot diubah `disetujui` → `memposting` secara atomik (antrian.
+klaim_posting), jadi menjalankan perintah ini dua kali untuk slot yang sama tidak pernah memposting dua kali.
+Gagal sebelum ada yang terbit → kembali `disetujui`; gagal setelahnya → `gagal` (tidak diulang otomatis).
 """
 import argparse
 import base64
@@ -108,7 +112,7 @@ def tunggu_siap(cid: str, maks=60):
     raise RuntimeError(f"Container {cid} belum siap setelah {maks} detik")
 
 
-def posting(teks, gambar_url=None, reply_to=None, tag=None, tautan=None, polling=None):
+def posting(teks, gambar_url=None, reply_to=None, tag=None, tautan=None, polling=None, jejak=None):
     data = {"text": teks, "access_token": token()}
     if gambar_url:
         data.update(media_type="IMAGE", image_url=gambar_url)
@@ -125,6 +129,8 @@ def posting(teks, gambar_url=None, reply_to=None, tag=None, tautan=None, polling
         data["topic_tag"] = tag
     cid = http("POST", f"{API}/{user_id()}/threads", data)["id"]
     tunggu_siap(cid)
+    if jejak is not None:
+        jejak["terbit"] = True  # sejak permintaan publish dikirim, postingan mungkin sudah tayang
     pid = http("POST", f"{API}/{user_id()}/threads_publish",
                {"creation_id": cid, "access_token": token()})["id"]
     return pid
@@ -139,12 +145,15 @@ def permalink(pid):
 
 def jalankan(slot, tanggal, dry):
     global AKUN
-    d = antrian.muat(tanggal)
-    s = d["slot"].get(slot)
-    if not s:
-        print(f"Belum ada usulan slot {slot} ({tanggal})."); sys.exit(2)
-    if s["status"] != "disetujui":
-        print(f"Slot {slot} berstatus '{s['status']}', tidak diposting."); sys.exit(2)
+    if dry:
+        s = antrian.muat(tanggal)["slot"].get(slot)
+        if not s:
+            print(f"Belum ada usulan slot {slot} ({tanggal})."); sys.exit(2)
+        if s["status"] != "disetujui":
+            print(f"Slot {slot} berstatus '{s['status']}', tidak diposting."); sys.exit(2)
+    else:
+        # disetujui → memposting secara atomik; proses kedua untuk slot ini berhenti di sini (kode 2).
+        s = antrian.klaim_posting(tanggal, slot)
     AKUN = antrian.akun_slot(s)
     o = s["opsi"][s["disetujui"] - 1]
     posts, tag, gbr = o["posts"], o.get("tag") or None, o.get("gambar")
@@ -156,18 +165,29 @@ def jalankan(slot, tanggal, dry):
             print(f"--- [{i}/{len(posts)}] ({antrian.panjang_threads(t)} karakter)\n{t}")
         return
 
-    url_gbr = unggah_gambar(gbr) if gbr else None
-    ids, induk = [], None
-    for i, t in enumerate(posts):
-        url_teks = re.search(r"https?://[^\s)\]>\"']+", t) if i == 0 and not url_gbr else None
-        pid = posting(t, gambar_url=url_gbr if i == 0 else None,
-                      reply_to=induk, tag=tag if i == 0 else None,
-                      tautan=url_teks.group(0).rstrip(".,;:!?") if url_teks else None,
-                      polling=o.get("polling") if i == 0 else None)
-        ids.append(pid)
-        induk = pid  # balasan berantai: tiap postingan membalas postingan sebelumnya
-        if i < len(posts) - 1:
-            time.sleep(4)
+    ids, induk, jejak = [], None, {"terbit": False}
+    try:
+        url_gbr = unggah_gambar(gbr) if gbr else None
+        for i, t in enumerate(posts):
+            url_teks = re.search(r"https?://[^\s)\]>\"']+", t) if i == 0 and not url_gbr else None
+            pid = posting(t, gambar_url=url_gbr if i == 0 else None,
+                          reply_to=induk, tag=tag if i == 0 else None,
+                          tautan=url_teks.group(0).rstrip(".,;:!?") if url_teks else None,
+                          polling=o.get("polling") if i == 0 else None, jejak=jejak)
+            ids.append(pid)
+            antrian.catat_media(tanggal, slot, ids)
+            induk = pid  # balasan berantai: tiap postingan membalas postingan sebelumnya
+            if i < len(posts) - 1:
+                time.sleep(4)
+    except BaseException as e:  # termasuk sys.exit dari token() dan Ctrl+C
+        if not jejak["terbit"]:
+            antrian.batal_posting(tanggal, slot)  # belum ada yang tayang: aman diulang
+            raise
+        antrian.gagal_posting(tanggal, slot, ids, e)
+        raise RuntimeError(
+            f"Posting slot {slot} terhenti setelah {len(ids)}/{len(posts)} postingan terbit ({e}). Status 'gagal': "
+            f"JANGAN dijalankan ulang — cek {handle()} di Threads; bila perlu hapus di aplikasi, lalu pemilik "
+            f"`antrian setujui --slot {slot} --opsi {s['disetujui']}` dan posting lagi.") from None
     link = permalink(ids[0])
     antrian.tandai_terposting(tanggal, slot, link, ids)
     print(f"✅ Terposting slot {slot} di {handle()} ({len(ids)} postingan): {link or ids[0]}")

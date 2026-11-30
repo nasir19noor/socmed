@@ -360,6 +360,10 @@ Tanpa sebutan akun, konten untuk `utama`. Setiap usulan menyebut handle tujuanny
 - **Token Threads** berlaku 60 hari, per akun. Perpanjang tiap bulan dengan `jalankan post_threads --refresh-token`
   (akun lain: `--refresh-token --akun bisnis`), atau tambahkan cron bulanan untuk itu.
 - Riwayat & antrian: `~/.openclaw/workspace/konten-threads/antrian/` (satu file JSON per hari).
+- **Anti posting ganda**: `post_threads` mengunci slot (`memposting`) sebelum memanggil API, jadi slot yang sama
+  tidak pernah terposting dua kali walau perintahnya dijalankan ulang atau job cron-nya dobel. Jika posting terhenti
+  setelah sebagian utas terbit, statusnya `gagal` dan tidak diulang otomatis: cek di Threads, lalu balas `OK <kode> 1`
+  untuk posting ulang. Cek job dobel: `openclaw cron list | grep -c "Threads posting"` harus sama dengan jumlah slot (19).
 - Laporan: `~/.openclaw/workspace/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama workspace).
 - Ubah gaya tulisan di `referensi/gaya-bahasa.md`, sumber di `referensi/sumber-tren.md`, warna/desain di `templates/visual.html`
   (tata letak) dan `scripts/render_visual.py` (palet & font), arah seni desain bebas di `referensi/desain-bebas.md`.
