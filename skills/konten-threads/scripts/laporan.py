@@ -8,7 +8,8 @@
                                             sebelum menyusun usulan)
   jalankan laporan snapshot [--akun A]      catat jumlah follower saja (titik awal penambahan follower)
 
-Tanpa --akun: semua akun yang punya token (lihat post_threads --daftar-akun).
+Tanpa --akun: semua akun yang punya token (lihat post_threads --daftar-akun). Akun yang juga punya IG_* di .env
+mendapat blok tambahan `=== Instagram @handle … ===` (carousel minggu ini; tanpa saran, tidak disimpan).
 Butuh izin token `threads_manage_insights` (selain threads_basic & threads_content_publish).
 
 Data disimpan di samping folder antrian ($KONTEN_DATA_DIR/../laporan/):
@@ -402,9 +403,26 @@ def cmd_buat(a):
             gagal += 1
             print(f"⚠️ Laporan {pt.handle(nama)} gagal: {pesan_galat(e)}")
         print()
+    laporan_instagram(akun, kini)
     tulis_pelajaran(con)
     if gagal == len(akun):
         sys.exit(1)
+
+
+def laporan_instagram(akun: list, kini: dt.datetime) -> None:
+    """Blok Instagram (cross-post carousel) per akun yang punya IG_* di .env: angka minggu ini saja, tanpa
+    saran/penyimpanan. Gagal di sini tidak menggagalkan laporan Threads."""
+    import post_instagram as ig
+    for nama in akun:
+        if not ig.punya_ig(nama):
+            continue
+        print(f"=== Instagram {antrian.handle_akun(nama)} (akun {nama}, minggu {label_minggu(kini)}) ===")
+        try:
+            print(ig.laporan(nama, awal_minggu(kini), kini, rentang_teks(awal_minggu(kini), awal_minggu(kini)
+                                                                          + dt.timedelta(days=7))))
+        except (Exception, SystemExit) as e:
+            print(f"⚠️ Laporan Instagram {antrian.handle_akun(nama)} gagal: {pesan_galat(e)}")
+        print()
 
 
 def cmd_saran(a):

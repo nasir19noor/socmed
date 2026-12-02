@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Satu slide carousel Instagram 1080x1350, diisi post_instagram.py ({{...}} diganti). JENIS: sampul, isi,
+     penutup, gambar. Teks dikecilkan otomatis sampai muat (window.__siap = true setelah selesai). -->
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --aksen: {{AKSEN}}; --muda: {{MUDA}}; --dasar: {{DASAR}}; --tinta: {{TINTA}}; }
+  html, body { width: 1080px; height: 1350px; margin: 0; overflow: hidden; }
+  body { font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif; background: var(--dasar); color: var(--tinta);
+         position: relative; }
+  .gambar { position: absolute; inset: 0; width: 1080px; height: 1350px; object-fit: cover; }
+  .pita { position: absolute; left: 0; top: 0; width: 18px; height: 1350px; background: var(--aksen); }
+  .atas { position: absolute; top: 72px; left: 96px; right: 96px; display: flex; justify-content: space-between;
+          align-items: center; font-weight: 700; font-size: 30px; }
+  .label { background: var(--muda); color: var(--aksen); padding: 10px 22px; border-radius: 999px; }
+  .nomor { color: var(--aksen); letter-spacing: 2px; }
+  .teks { position: absolute; top: 190px; bottom: 190px; left: 96px; right: 96px; display: flex; flex-direction: column;
+          justify-content: center; font-size: 56px; line-height: 1.38; font-weight: 600; overflow: hidden;
+          overflow-wrap: anywhere; }
+  .teks p { margin: 0 0 0.6em; } .teks p:last-child { margin-bottom: 0; }
+  .sampul .teks { font-size: 76px; font-weight: 800; line-height: 1.18; }
+  .sampul .teks p:first-child { color: var(--aksen); }
+  .penutup { background: var(--aksen); color: #fff; }
+  .penutup .pita { display: none; }
+  .penutup .teks { align-items: center; text-align: center; font-size: 64px; font-weight: 800; }
+  .penutup .kecil { font-size: 38px; font-weight: 600; opacity: .9; margin-top: 36px; }
+  .url { font-size: .62em; font-weight: 600; color: var(--aksen); }
+  .bawah { position: absolute; bottom: 72px; left: 96px; right: 96px; display: flex; justify-content: space-between;
+           align-items: center; font-weight: 700; font-size: 30px; }
+  .geser { color: var(--aksen); }
+  .penutup .geser, .penutup .handle { color: #fff; }
+</style>
+</head>
+<body class="{{JENIS}}">
+{{ISI}}
+<script>
+  function muat() {
+    var box = document.querySelector('.teks');
+    if (box) {
+      var fs = parseFloat(getComputedStyle(box).fontSize);
+      while (box.scrollHeight > box.clientHeight + 1 && fs > 26) { fs -= 2; box.style.fontSize = fs + 'px'; }
+    }
+    window.__siap = true;
+  }
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(muat, muat);
+  setTimeout(function () { if (!window.__siap) muat(); }, 4000);
+</script>
+</body>
+</html>

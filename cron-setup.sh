@@ -5,8 +5,11 @@
 # tautannya ke WA (Mode 3).
 #   akun bisnis (@lantip.ai.id): jam08 … jam20 (tiap 2 jam, satu rubrik per slot) -> 7 buat + 7 posting
 #   akun utama (@nasir19noor):   NONAKTIF (antrian.NONAKTIF, akun dinonaktifkan permanen) -> 0
+#   cross-post Instagram (antrian.JADWAL_IG: ig12 <- jam08, ig19 <- jam16)       -> 2
+#     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.openclaw/.env
 #   laporan mingguan Minggu 21.00                                                 -> 1
-# Total 15 job (2 per slot + 1). Akun di antrian.NONAKTIF dilewati cron-tabel. Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel`), satu sumber
+# Total 17 job (2 per slot Threads + 1 per cross-post Instagram + 1). Akun di antrian.NONAKTIF dilewati
+# cron-tabel dan cron-ig. Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel`), satu sumber
 # dengan antrian.JADWAL / RUBRIK / jam_buat.
 #
 #   bash cron-setup.sh          daftarkan (jangan diulang: job akan dobel)
@@ -39,7 +42,20 @@ if [[ -z "$TABEL" ]] || awk 'NF != 8 { bad = 1 } END { exit !bad }' <<< "$TABEL"
   echo "$TABEL" >&2
   exit 1
 fi
-N_JOB=$((N_SLOT * 2 + 1))
+# Cross-post Instagram: hanya akun yang IG_*-nya sudah diisi (tanpa token, job hanya akan gagal tiap hari).
+ada_env() { grep -qE "^$1=.+" "$ENV_FILE" 2>/dev/null; }
+TABEL_IG=""
+while read -r AKUN SLOT DARI MENIT JAM; do
+  [[ -z "${AKUN:-}" ]] && continue
+  AKHIRAN=""; [[ "$AKUN" != utama ]] && AKHIRAN="_${AKUN^^}"
+  if ada_env "IG_ACCESS_TOKEN$AKHIRAN" && ada_env "IG_USER_ID$AKHIRAN"; then
+    TABEL_IG+="$AKUN $SLOT $DARI $MENIT $JAM"$'\n'
+  else
+    echo "Instagram $SLOT ($AKUN) dilewati: IG_ACCESS_TOKEN$AKHIRAN / IG_USER_ID$AKHIRAN belum diisi di $ENV_FILE"
+  fi
+done <<< "$(python3 "$DIR/skills/konten-threads/scripts/antrian.py" cron-ig)"
+N_IG="$(grep -c . <<< "$TABEL_IG" || true)"
+N_JOB=$((N_SLOT * 2 + N_IG + 1))
 
 # ID semua job yang namanya diawali "Threads ". Format JSON `cron list` tidak didokumentasikan, jadi
 # diterima larik langsung atau objek berisi larik (jobs/items/data/automations); teks lain sebelum
@@ -94,6 +110,15 @@ while read -r AKUN SLOT MENIT JAM_BUAT MENIT_POST JAM HARI FORMAT; do
     --message "Jalankan skill konten-threads Mode 3: $SKRIP post_threads --slot $SLOT . Laporkan hasilnya singkat (tautan postingan, atau alasan tidak diposting)." \
     --announce --channel whatsapp --to "$PEMILIK"
 done <<< "$TABEL"
+
+# Per cross-post Instagram: carousel dari utas slot sumber yang sudah terposting (Mode 7).
+while read -r AKUN SLOT DARI MENIT JAM; do
+  [[ -z "${AKUN:-}" ]] && continue
+  openclaw cron add --name "Threads instagram $SLOT" --cron "$MENIT $JAM * * *" --tz "$TZ_ID" \
+    --session isolated --light-context \
+    --message "Jalankan skill konten-threads Mode 7: $SKRIP post_instagram --dari $DARI . Laporkan hasilnya singkat (tautan Instagram, atau alasan tidak diposting)." \
+    --announce --channel whatsapp --to "$PEMILIK"
+done <<< "$TABEL_IG"
 
 # ---- Laporan mingguan (Minggu 21.00 WIB, setelah posting terakhir) ----
 openclaw cron add --name "Threads laporan mingguan" --cron "0 21 * * 0" --tz "$TZ_ID" \

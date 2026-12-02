@@ -31,6 +31,8 @@ skills/konten-threads/          the OpenClaw skill — copied to ~/.openclaw/wor
   scripts/foto.py               find/download free-license real photos (Commons, Openverse)
   scripts/ragam.py              visual style memory (ragam.json) so images don't look alike
   scripts/contoh.py             add / list / remove style examples
+  scripts/post_instagram.py     cross-posts a posted Threads thread to Instagram as a carousel
+  templates/carousel.html       1080×1350 carousel slide (sampul / isi / penutup / gambar)
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
 cron-setup.sh                   registers the 6 OpenClaw cron jobs (WIB)
 AGENTS-tambahan.md              "threads" trigger rule; pasang.sh puts it in ~/.openclaw/workspace/AGENTS.md
@@ -133,7 +135,7 @@ re-run after every update.
    content rules apply (SKILL.md Mode 6), since nobody reviews before it
    goes live.
 
-**Cron** (`cron-setup.sh`): 15 jobs (7 `bisnis` slots × "buat" + "posting", plus
+**Cron** (`cron-setup.sh`): 17 jobs (7 `bisnis` slots × "buat" + "posting", 2 Instagram cross-posts, plus
 the weekly report). `utama` (@nasir19noor) is permanently disabled by Threads and
 listed in `antrian.NONAKTIF`: `cron-tabel` skips its slots, `status` hides them,
 `simpan` and `post_threads` refuse it, `daftar_akun()` (so the weekly report)
@@ -260,6 +262,31 @@ one-shot cron needs no account argument. `--daftar-akun` lists accounts
 from the env (names and handles only); `--cek` / `--refresh-token` take
 `--akun`. Proposals must name the target handle.
 
+**Instagram cross-post** (`post_instagram.py`, SKILL.md Mode 7):
+`antrian.JADWAL_IG` maps IG slots to a source Threads slot (`ig12` ←
+`jam08` at 12:00, `ig19` ← `jam16` at 19:00); `antrian cron-ig` prints
+`akun ig_slot source minute hour` and `cron-setup.sh` registers
+"Threads instagram <ig_slot>" jobs **only** when `IG_ACCESS_TOKEN[_AKUN]`
+and `IG_USER_ID[_AKUN]` exist in `~/.openclaw/.env` (17 jobs with them, 15
+without). Runs only for a source slot already `terposting`; renders slides
+with Playwright straight to JPEG (Instagram rejects PNG; no Pillow
+dependency): the Threads image as cover if any, one slide per post (post 1
+becomes a text cover when there is no image), a closing "follow" slide,
+max 10. Caption = post 1 + sources + ≤5 hashtags (topic tag +
+`IG_HASHTAG[_AKUN]`), ≤2200 chars. Images go through imgbb
+(`post_threads.unggah_gambar`), then child containers → CAROUSEL container
+→ `media_publish` on `graph.facebook.com/v21.0` — the token comes from
+"API setup with Unified login" (`EAA…`), which `graph.instagram.com`
+rejects. State lives in the source slot under `"ig"`: `antrian.klaim_ig`
+sets `memposting` under the lock before anything is sent; a failure
+before `media_publish` removes it (retryable), during/after sets `gagal`
+(never retried automatically; `antrian ig-ulang --slot S` clears it).
+Slides are deleted after a successful post (kept on dry-run/failure under
+`konten-threads/instagram/<date>_<slot>/`). `laporan.py buat` appends an
+`=== Instagram … ===` block per account with IG env (this week's
+carousels' reach/likes/comments/saved/shares + followers, live from the
+API, not stored, no suggestions).
+
 ## Conventions and gotchas
 
 - **Nothing is ever posted without the owner's explicit "OK".** The posting
@@ -300,6 +327,11 @@ from the env (names and handles only); `--cek` / `--refresh-token` take
   lines; keep that separator format if you edit the file by hand.
 
 ## Testing
+
+`post_instagram.py --dari <slot> --dry-run` renders the slides and prints the
+caption without uploading (needs Playwright; point `KONTEN_DATA_DIR` at a
+temp queue with a `terposting` slot). To test the publish path offline,
+replace `post_threads.http` and `post_threads.unggah_gambar` with fakes.
 
 `laporan.py` calls the live API; to test it offline, replace
 `post_threads.http` with a fake returning Graph-shaped JSON (see

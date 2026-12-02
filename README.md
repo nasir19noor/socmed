@@ -42,8 +42,10 @@ skills/konten-threads/
   scripts/antrian.py        antrian konten per slot, jadwal & tema tiap akun
   scripts/post_threads.py   posting ke Threads API (utas berantai + gambar)
   scripts/laporan.py        laporan mingguan dari Threads Insights → SQLite + JSON/MD + pesan WA
+  scripts/post_instagram.py cross-post utas Threads → carousel Instagram (lihat "Instagram")
+  templates/carousel.html   slide carousel Instagram 1080×1350
 pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.openclaw/.env
-cron-setup.sh               mendaftarkan 21 cron job (bisnis 7+7, utama 3+3, 1 laporan); `reset` = hapus job Threads lalu daftarkan ulang
+cron-setup.sh               mendaftarkan 17 cron job (bisnis 7+7, Instagram 2, 1 laporan); `reset` = hapus job Threads lalu daftarkan ulang
 .github/workflows/deploy.yml  deploy otomatis ke server OpenClaw (self-hosted runner)
 .github/workflows/hapus-gambar.yml  hapus semua gambar di server setiap hari 23.00 WIB
 AGENTS-tambahan.md          aturan pemicu kata "threads" (tempel ke AGENTS.md)
@@ -273,7 +275,7 @@ Jadwal, tema, dan rubrik ada di `antrian.py` (`JADWAL`, `HARI`, `TEMA`, `RUBRIK`
 ### Hapus semua cron job Threads dan daftarkan ulang
 
 Dipakai saat pindah versi, atau bila daftar job di server tidak lagi cocok dengan repo (mis. job buatan tangan).
-Job yang namanya diawali **"Threads "** dihapus semua, lalu 15 job didaftarkan ulang: bisnis 7 buat + 7 posting,
+Job yang namanya diawali **"Threads "** dihapus semua, lalu 17 job didaftarkan ulang: bisnis 7 buat + 7 posting, Instagram 2 (bila IG_* terisi),
 laporan mingguan 1 (utama nonaktif; bila aktif lagi + 12 buat + 12 posting = 39). Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
@@ -303,6 +305,46 @@ per jam posting (dibulatkan ke jam terdekat), jadi terlihat slot mana yang palin
   aplikasi Meta, buat token baru untuk tiap akun, isi `~/.openclaw/.env`, lalu `openclaw gateway restart`.
 - **Job laporan belum ada di server?** Jalankan reset cron (lihat *Hapus semua cron job Threads dan daftarkan
   ulang*); job laporan ikut didaftarkan.
+
+## Instagram (cross-post carousel @lantip.ai.id)
+
+Dua utas @lantip.ai.id yang sudah terposting di Threads diposting ulang ke Instagram sebagai **carousel**,
+otomatis tanpa persetujuan:
+
+| Jam Instagram | Slot IG | Dari slot Threads |
+|---|---|---|
+| 12.00 WIB | `ig12` | `jam08` Deep Dive |
+| 19.00 WIB | `ig19` | `jam16` Kisah Nyata |
+
+- **Slide (JPEG 1080×1350, maks 10):** gambar postingan Threads sebagai sampul (bila ada; bila tidak, postingan 1
+  jadi sampul teks), satu slide per postingan utas, slide penutup "Follow @lantip.ai.id".
+- **Caption:** postingan 1 + "geser" + sumber + "utas lengkap di Threads" + 3–5 hashtag (tag topik Threads +
+  `IG_HASHTAG_BISNIS`, default `#teknologi #techindonesia #lantipai`). Tautan di caption Instagram tidak bisa diklik.
+- **Dilewati** bila utas Threads-nya belum terposting (mis. slot dilewati atau gagal). Tidak ada posting ganda:
+  statusnya dicatat di slot sumber (`antrian status` menampilkan `| Instagram terposting → <tautan>`).
+- Jadwal diubah di `antrian.JADWAL_IG`, lalu reset cron.
+
+**Persiapan (sekali):**
+1. Akun Instagram **Professional** (Business/Creator), publik.
+2. Meta app dengan use case **Instagram API** → *API setup with Unified login* → **2. Generate access tokens** →
+   Add account (lantip.ai.id, sebagai Instagram Tester) → **Generate token**. Langkah 1 (configuration) tidak perlu.
+   Token diawali `EAA…`, jadi API-nya `graph.facebook.com` (bukan graph.instagram.com).
+3. Isi `~/.openclaw/.env`: `IG_USER_ID_BISNIS` (angka di bawah nama akun, mis. 17841…) dan `IG_ACCESS_TOKEN_BISNIS`.
+4. Cek: `~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_instagram --cek --akun bisnis`
+   (akun, kuota 100 posting/24 jam, masa berlaku token, izin).
+5. Uji tanpa posting: `jalankan post_instagram --dari jam08 --dry-run` (slide di
+   `~/.openclaw/workspace/konten-threads/instagram/<tanggal>_jam08/`).
+6. Reset cron (*Hapus semua cron job Threads dan daftarkan ulang*): job `Threads instagram ig12/ig19` hanya
+   didaftarkan bila kedua variabel IG di atas sudah terisi (17 job; tanpa IG 15 job).
+
+**Token:** bila `--cek` menunjukkan token berakhir (mis. 60 hari), isi `IG_APP_ID` dan `IG_APP_SECRET` (App settings
+→ Basic) lalu `jalankan post_instagram --refresh-token --akun bisnis`, atau buat token baru di dashboard.
+
+**Gagal di tengah publish** (status `gagal`): cek Instagram; bila belum tayang, `jalankan antrian ig-ulang --slot jam08`
+lalu `jalankan post_instagram --dari jam08`.
+
+**Laporan mingguan** menambahkan satu pesan Instagram: follower, jumlah carousel, reach, suka, komentar, disimpan,
+dibagikan, dan 3 carousel dengan reach tertinggi (tanpa saran).
 
 ## Deploy otomatis (GitHub Actions)
 

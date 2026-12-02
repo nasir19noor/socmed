@@ -13,6 +13,9 @@ Perintah:
   jadwal                            jadwal, tema, rubrik, dan jam pembuatan konten tiap akun
   rubrik   --slot S                 petunjuk isi slot terjadwal + topik slot itu yang sudah dipakai
   cron-tabel                        jam cron per slot (dibaca cron-setup.sh)
+  cron-ig                           jam cron cross-post Instagram (JADWAL_IG, dibaca cron-setup.sh)
+  ig-ulang --slot S                 izinkan cross-post Instagram slot S diulang (setelah status gagal/macet,
+                                    pemilik sudah mengecek Instagram)
 
 Slot terjadwal per akun (JADWAL), masing-masing dengan tema sendiri (TEMA) dan rubrik per slot (RUBRIK):
   bisnis (@lantip.ai.id): jam08, jam10, … jam20 — tiap 2 jam 08.00–20.00 WIB, tiap slot satu rubrik
@@ -152,6 +155,12 @@ OTOMATIS = {"utama", "bisnis"}
 # disimpan/diposting. Jadwal & rubriknya tetap di sini agar mudah diaktifkan lagi (hapus dari set ini,
 # lalu jalankan deploy dengan reset_cron). utama (@nasir19noor): akun dinonaktifkan permanen oleh Threads.
 NONAKTIF = {"utama"}
+# Cross-post Instagram (post_instagram.py): slot IG -> slot Threads sumbernya + jam posting (WIB). Utas yang
+# sudah terposting di Threads dijadikan carousel; akun Instagram = akun slot sumbernya (IG_*_<AKUN> di .env).
+JADWAL_IG = {
+    "ig12": {"dari": "jam08", "jam": "12:00"},  # Deep Dive -> carousel siang
+    "ig19": {"dari": "jam16", "jam": "19:00"},  # Kisah Nyata -> carousel malam
+}
 # Akun slot manual bila pemilik tidak menyebut akun: utama, atau akun aktif pertama bila utama nonaktif.
 AKUN_MANUAL = next(a for a in ("utama", *JADWAL) if a not in NONAKTIF)
 
@@ -530,6 +539,9 @@ def cmd_status(a):
             info += f" (opsi {s['disetujui']}: {s['opsi'][s['disetujui'] - 1].get('topik', '')})"
         if s.get("tautan"):
             info += f" → {s['tautan']}"
+        if s.get("ig"):
+            info += f" | Instagram {s['ig'].get('status')}" + (f" → {s['ig']['tautan']}" if s["ig"].get("tautan")
+                                                              else "")
         if s["status"] in ("memposting", "gagal"):
             info += f" ({len(s.get('media_ids') or [])} postingan terbit" + (
                 f"; {s['galat']})" if s.get("galat") else f", mulai {s.get('mulai_posting')})")
@@ -579,6 +591,28 @@ def cmd_cron_tabel(a):
         jb = jam_buat(sl)
         print(AKUN_SLOT[sl], sl, int(jb[3:]), int(jb[:2]), int(jam[3:]), int(jam[:2]), HARI.get(sl, "*"),
               RUBRIK[sl]["format"])
+
+
+def cmd_cron_ig(a):
+    """Untuk cron-setup.sh, satu cross-post Instagram per baris: akun slot_ig slot_sumber menit jam.
+    Slot sumber milik akun NONAKTIF dilewati."""
+    for ig, j in JADWAL_IG.items():
+        akun = AKUN_SLOT[j["dari"]]
+        if akun in NONAKTIF:
+            continue
+        print(akun, ig, j["dari"], int(j["jam"][3:]), int(j["jam"][:2]))
+
+
+def cmd_ig_ulang(a):
+    with kunci(a.tanggal):
+        d = muat(a.tanggal)
+        s = ambil_slot(d, a.slot)
+        ig = s.get("ig") or {}
+        if ig.get("status") == "terposting":
+            sys.exit(f"Instagram slot {a.slot} sudah terposting: {ig.get('tautan')}")
+        s.pop("ig", None)
+        tulis(d)
+    print(f"Cross-post Instagram slot {a.slot} boleh dijalankan lagi.")
 
 
 def cmd_ambil(a):
@@ -663,6 +697,40 @@ def tandai_terposting(tanggal, slot, tautan, ids):
                diposting=dt.datetime.now(WIB).isoformat(timespec="seconds"))
 
 
+# ---- Cross-post Instagram: status di slot sumber, kunci "ig" (lihat post_instagram.py) ----
+
+def klaim_ig(tanggal: str, slot: str) -> dict:
+    """Seperti klaim_posting, untuk Instagram: slot Threads harus sudah terposting; status ig kosong →
+    `memposting` secara atomik. Proses kedua (job dobel) berhenti dengan kode 2."""
+    with kunci(tanggal):
+        d = muat(tanggal)
+        s = d["slot"].get(slot)
+        if not s or s.get("status") != "terposting":
+            print(f"Slot {slot} ({tanggal}) belum terposting di Threads (status "
+                  f"{(s or {}).get('status', 'kosong')}); Instagram dilewati."); sys.exit(2)
+        ig = s.get("ig") or {}
+        if ig.get("status") == "terposting":
+            print(f"Slot {slot} sudah di Instagram: {ig.get('tautan')}"); sys.exit(2)
+        if ig.get("status") in ("memposting", "gagal"):
+            print(f"Instagram slot {slot} berstatus {ig['status']} (sejak {ig.get('mulai')}). Tidak diulang "
+                  f"otomatis — cek Instagram, lalu pemilik `antrian ig-ulang --slot {slot}`."); sys.exit(2)
+        s["ig"] = {"status": "memposting", "mulai": dt.datetime.now(WIB).isoformat(timespec="seconds")}
+        tulis(d)
+        return s
+
+
+def ubah_ig(tanggal: str, slot: str, **kolom) -> None:
+    """Perbarui status Instagram slot; status=None menghapusnya (gagal sebelum terbit: aman diulang)."""
+    with kunci(tanggal):
+        d = muat(tanggal)
+        s = d["slot"][slot]
+        if kolom.get("status") is None:
+            s.pop("ig", None)
+        else:
+            s.setdefault("ig", {}).update(**kolom)
+        tulis(d)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -688,6 +756,9 @@ def main():
     p = sub.add_parser("rubrik"); p.add_argument("--slot", required=True, choices=list(SLOT))
     p.set_defaults(fn=cmd_rubrik)
     p = sub.add_parser("cron-tabel"); p.set_defaults(fn=cmd_cron_tabel)
+    p = sub.add_parser("cron-ig"); p.set_defaults(fn=cmd_cron_ig)
+    p = sub.add_parser("ig-ulang"); p.add_argument("--slot", required=True, type=slot_type)
+    p.add_argument("--tanggal", default=hari_ini()); p.set_defaults(fn=cmd_ig_ulang)
     a = ap.parse_args()
     a.fn(a)
 

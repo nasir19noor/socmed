@@ -1,7 +1,7 @@
 ---
 name: konten-threads
 description: Riset topik tren sesuai tema akun, buat konten Threads berbahasa Indonesia lengkap dengan visual, lalu posting otomatis ke Threads. Dipakai oleh cron (dua akun dengan tema & jadwal sendiri, keduanya otomatis tanpa usulan: @lantip.ai.id 7 slot, @nasir19noor 6 slot/hari termasuk slot mingguan), oleh permintaan tema dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.18.0
+version: 1.19.0
 metadata:
   openclaw:
     requires:
@@ -420,7 +420,9 @@ tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai
    ```
 5. Blok yang berisi `⚠️ Laporan … gagal` dikirim apa adanya ke pemilik (mis. token belum punya izin
    `threads_manage_insights`), tanpa saran.
-6. Balasan akhir cron cukup ringkas: "Laporan mingguan terkirim (2 akun)."
+6. Blok `=== Instagram @handle … ===` (akun yang punya cross-post Instagram, Mode 7): kirim sebagai pesan WA
+   tersendiri apa adanya (tanpa baris `===`), **tanpa saran** dan tanpa `laporan saran`.
+7. Balasan akhir cron cukup ringkas: "Laporan mingguan terkirim (2 akun)."
 
 ## Mode 6 — Posting otomatis tanpa usulan (kedua akun; cron "Threads buat <slot>": "Mode 6: akun=…, slot=…")
 
@@ -469,6 +471,27 @@ memposting dan mengirim tautannya ke WA.
 
 Pemilik tetap bisa campur tangan sebelum jam posting: `skip 14` / `skip u1230` (lewati), `revisi 14 1: …` (tulis ulang,
 tetap otomatis), `ganti topik 14`, atau `status`.
+
+## Mode 7 — Cross-post Instagram (cron "Threads instagram <ig-slot>": "Mode 7: … post_instagram --dari <slot>")
+
+Utas yang **sudah terposting** di Threads dijadikan carousel Instagram (JPEG 1080×1350) di akun Instagram yang
+sama (sekarang hanya @lantip.ai.id: `ig12` ← `jam08` Deep Dive pukul 12.00, `ig19` ← `jam16` Kisah Nyata pukul
+19.00; antrian.JADWAL_IG). Tidak ada konten baru yang dibuat dan tidak ada usulan.
+
+1. Jalankan persis perintah dari pesan cron, **sekali**:
+   ```bash
+   {SKILL_DIR}/scripts/jalankan post_instagram --dari <slot>
+   ```
+   Skrip membuat slide (gambar Threads sebagai sampul bila ada, satu slide per postingan, slide penutup),
+   caption (postingan 1 + sumber + hashtag), mengunggah, dan memposting.
+2. Laporkan hasilnya singkat ke pemilik: tautan Instagram, atau alasan dilewati.
+   - Kode 2 = dilewati (utas Threads belum terposting, sudah/sedang diposting, akun nonaktif): sampaikan alasannya,
+     **jangan** menjalankan ulang dan **jangan** memposting utas Threads-nya.
+   - Status `gagal` (error saat publish): carousel mungkin sudah tayang. **Jangan** dijalankan ulang; minta
+     pemilik mengecek Instagram. Bila belum tayang dan pemilik meminta ulang, jalankan
+     `{SKILL_DIR}/scripts/jalankan antrian ig-ulang --slot <slot>` lalu perintah posting sekali lagi.
+3. Pemilik bisa meminta cross-post manual dari WhatsApp (mis. "instagram-kan jam10"): sama, `post_instagram --dari
+   <slot>` untuk slot hari ini yang sudah terposting di Threads. Cek dulu dengan `--dry-run` bila ragu.
 
 ## Aturan keamanan konten
 
