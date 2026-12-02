@@ -302,7 +302,8 @@ lebih dari satu yang menunggu, tanyakan yang mana — jangan menebak. Konfirmasi
 
 **Pemicu:** pesan dari **{{PEMILIK}}** yang isinya `threads` atau diawali `threads` (huruf besar/kecil bebas),
 mis. `threads`, `Threads parenting pendek`, `threads buku panjang kutipan sekarang`, `threads @bisnis teknologi`.
-**Akun tujuan:** `@nama` atau "akun nama" di pesan pemicu (lihat bagian *Akun Threads*); tidak disebut → `utama`.
+**Akun tujuan:** `@nama` atau "akun nama" di pesan pemicu (lihat bagian *Akun Threads*); tidak disebut → akun bawaan (`utama`, atau `bisnis` selama `utama` nonaktif). **@nasir19noor (`utama`) saat ini
+nonaktif** (dinonaktifkan permanen oleh Threads): bila pemilik memintanya, katakan akun itu nonaktif dan tawarkan @lantip.ai.id.
 Pesan dari nomor lain → balas: "Maaf, fitur Threads hanya untuk pemilik akun." dan berhenti.
 
 ### Langkah A — Tanya-jawab (wizard)

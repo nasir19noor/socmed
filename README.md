@@ -171,11 +171,17 @@ Bot lalu mengirim 2 opsi. Balas `OK 1` untuk menyetujui, dan konten akan diposti
 | Akun | Tema | Posting | Konten dibuat |
 |---|---|---|---|
 | @lantip.ai.id (`bisnis`) | teknologi (AI, cloud, DevOps, keamanan, software); bisnis hanya sebagai sisi bisnis teknologi | 7×, satu rubrik per slot (tabel di bawah) | 60 menit sebelum utas panjang, 30 menit sebelum pendek |
-| @nasir19noor (`utama`) | personal & pengetahuan (rubrik di bawah) | 6×: 5 slot harian + 1 slot mingguan | 60 menit sebelum utas panjang, 30 menit sebelum pendek |
+| @nasir19noor (`utama`) — **nonaktif** | personal & pengetahuan (rubrik di bawah) | tidak diposting (lihat catatan di bawah); dulu 6×: 5 slot harian + 1 slot mingguan | 60 menit sebelum utas panjang, 30 menit sebelum pendek |
+
+> **@nasir19noor nonaktif.** Akun ini dinonaktifkan permanen oleh Threads, jadi `utama` ada di `antrian.NONAKTIF`:
+> slotnya tidak didaftarkan ke cron, tidak tampil di `status`, dan `simpan`/`post_threads` menolaknya. Trigger manual
+> tanpa `@akun` kini ke `bisnis` (`antrian.AKUN_MANUAL`). Jadwal & rubrik di bawah tetap disimpan; untuk mengaktifkan
+> lagi, hapus `utama` dari `NONAKTIF` lalu jalankan deploy dengan **reset_cron**.
 
 ### Jadwal gabungan kedua akun (WIB, urut jam)
 
-Setiap hari: 7 posting @lantip.ai.id + 6 posting @nasir19noor (5 harian + 1 sesuai harinya) = **13 posting**.
+Saat ini hanya kolom @lantip.ai.id yang berjalan: **7 posting** sehari. (Bila `utama` aktif: + 6 posting @nasir19noor
+= 13.)
 Format: **utas** = utas panjang 4–7 postingan (@nasir19noor: boleh jadi pendek bila bahannya sedikit), **pendek** =
 1 postingan. Jam di kurung = jam konten dibuat (cron "Threads buat").
 
@@ -267,8 +273,8 @@ Jadwal, tema, dan rubrik ada di `antrian.py` (`JADWAL`, `HARI`, `TEMA`, `RUBRIK`
 ### Hapus semua cron job Threads dan daftarkan ulang
 
 Dipakai saat pindah versi, atau bila daftar job di server tidak lagi cocok dengan repo (mis. job buatan tangan).
-Job yang namanya diawali **"Threads "** dihapus semua, lalu 39 job didaftarkan ulang: bisnis 7 buat + 7 posting,
-utama 12 buat + 12 posting (5 harian + 7 mingguan), laporan mingguan 1. Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
+Job yang namanya diawali **"Threads "** dihapus semua, lalu 15 job didaftarkan ulang: bisnis 7 buat + 7 posting,
+laporan mingguan 1 (utama nonaktif; bila aktif lagi + 12 buat + 12 posting = 39). Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
   dipasang dulu, kemudian cron di-reset; ringkasannya tampil di halaman run.

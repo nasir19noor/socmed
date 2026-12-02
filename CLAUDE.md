@@ -133,8 +133,13 @@ re-run after every update.
    content rules apply (SKILL.md Mode 6), since nobody reviews before it
    goes live.
 
-**Cron** (`cron-setup.sh`): 39 jobs (19 slots × "buat" + "posting", plus
-the weekly report). Slots, times, days and formats come from `python3
+**Cron** (`cron-setup.sh`): 15 jobs (7 `bisnis` slots × "buat" + "posting", plus
+the weekly report). `utama` (@nasir19noor) is permanently disabled by Threads and
+listed in `antrian.NONAKTIF`: `cron-tabel` skips its slots, `status` hides them,
+`simpan` and `post_threads` refuse it, `daftar_akun()` (so the weekly report)
+leaves it out, and manual slots without an account default to
+`antrian.AKUN_MANUAL` (`bisnis`). Its JADWAL/RUBRIK entries stay, so
+re-enabling = remove it from `NONAKTIF` + deploy with reset_cron (back to 39 jobs). Slots, times, days and formats come from `python3
 skills/konten-threads/scripts/antrian.py cron-tabel` (one line per slot:
 akun slot menit_buat jam_buat menit_posting jam_posting hari format;
 hari `*` or 0–6), read **before** any reset deletes jobs; the script

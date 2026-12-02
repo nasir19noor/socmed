@@ -82,13 +82,13 @@ def handle(akun: str = None) -> str:
 
 
 def daftar_akun() -> list:
-    """Akun yang punya token di env: utama, lalu yang lain menurut abjad."""
+    """Akun aktif yang punya token di env: utama, lalu yang lain menurut abjad (antrian.NONAKTIF dilewati)."""
     akun = []
     if os.environ.get("THREADS_ACCESS_TOKEN"):
         akun.append(antrian.AKUN_UTAMA)
     awalan = "THREADS_ACCESS_TOKEN_"
     akun += sorted(k[len(awalan):].lower() for k, v in os.environ.items() if k.startswith(awalan) and v)
-    return akun
+    return [x for x in akun if x not in antrian.NONAKTIF]
 
 
 def unggah_gambar(path: str) -> str:
@@ -152,6 +152,9 @@ def jalankan(slot, tanggal, dry):
         if s["status"] != "disetujui":
             print(f"Slot {slot} berstatus '{s['status']}', tidak diposting."); sys.exit(2)
     else:
+        pra = antrian.muat(tanggal)["slot"].get(slot)
+        if pra and antrian.akun_slot(pra) in antrian.NONAKTIF:
+            print(f"Slot {slot} untuk akun {antrian.akun_slot(pra)} yang nonaktif, tidak diposting."); sys.exit(2)
         # disetujui → memposting secara atomik; proses kedua untuk slot ini berhenti di sini (kode 2).
         s = antrian.klaim_posting(tanggal, slot)
     AKUN = antrian.akun_slot(s)
@@ -236,7 +239,9 @@ def main():
                 jam = ", ".join(sorted(set(antrian.JADWAL.get(nama, {}).values())))
                 print(f"{nama}\t{handle(nama)}" + (f"\t(terjadwal {jam})" if jam else ""))
             for nama in antrian.JADWAL:
-                if nama not in akun:
+                if nama in antrian.NONAKTIF:
+                    print(f"{nama}	nonaktif (antrian.NONAKTIF), tidak dijadwalkan")
+                elif nama not in akun:
                     print(f"⚠️ Akun {nama} punya jadwal posting, tetapi belum punya token di .env")
         elif a.refresh_token:
             refresh()

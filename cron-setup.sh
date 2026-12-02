@@ -4,9 +4,9 @@
 # untuk utas panjang, 30 menit untuk pendek), job "posting" di jam slotnya memposting dan mengirim
 # tautannya ke WA (Mode 3).
 #   akun bisnis (@lantip.ai.id): jam08 … jam20 (tiap 2 jam, satu rubrik per slot) -> 7 buat + 7 posting
-#   akun utama (@nasir19noor):   5 slot harian + 7 slot mingguan (satu per hari)  -> 12 buat + 12 posting
+#   akun utama (@nasir19noor):   NONAKTIF (antrian.NONAKTIF, akun dinonaktifkan permanen) -> 0
 #   laporan mingguan Minggu 21.00                                                 -> 1
-# Total 39 job (2 per slot + 1). Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel`), satu sumber
+# Total 15 job (2 per slot + 1). Akun di antrian.NONAKTIF dilewati cron-tabel. Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel`), satu sumber
 # dengan antrian.JADWAL / RUBRIK / jam_buat.
 #
 #   bash cron-setup.sh          daftarkan (jangan diulang: job akan dobel)

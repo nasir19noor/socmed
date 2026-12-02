@@ -21,7 +21,8 @@ Format (panjang/pendek) mengikuti RUBRIK. Slot mingguan hanya bisa disimpan pada
 Akun OTOMATIS (keduanya) tanpa usulan: konten dibuat sebelum jam posting (jam_buat: 60 menit untuk utas
 panjang, 30 menit untuk pendek; cron-setup.sh membacanya), disimpan dengan tepat 1 opsi, langsung disetujui.
 Akun: tiap slot mencatat akun Threads tujuannya; post_threads.py memakai akun itu. Slot terjadwal
-selalu ke akun pemilik slotnya; slot manual: `--akun`, default `utama`.
+selalu ke akun pemilik slotnya; slot manual: `--akun`, default `utama` (AKUN_MANUAL: akun aktif pertama
+bila utama nonaktif). Akun di NONAKTIF tidak didaftarkan ke cron dan tidak bisa disimpan/diposting.
 
 Lokasi data: $KONTEN_DATA_DIR atau ~/.openclaw/workspace/konten-threads/antrian
 """
@@ -147,6 +148,12 @@ AKUN_SLOT = {s: a for a, slot in JADWAL.items() for s in slot}
 SLOT_PANJANG = {s for s, r in RUBRIK.items() if r["format"] == "panjang"}
 # Akun yang slot terjadwalnya diposting otomatis tanpa usulan/persetujuan (1 opsi, langsung disetujui).
 OTOMATIS = {"utama", "bisnis"}
+# Akun nonaktif: slotnya tidak didaftarkan ke cron (cron-tabel), tidak tampil di status, dan tidak bisa
+# disimpan/diposting. Jadwal & rubriknya tetap di sini agar mudah diaktifkan lagi (hapus dari set ini,
+# lalu jalankan deploy dengan reset_cron). utama (@nasir19noor): akun dinonaktifkan permanen oleh Threads.
+NONAKTIF = {"utama"}
+# Akun slot manual bila pemilik tidak menyebut akun: utama, atau akun aktif pertama bila utama nonaktif.
+AKUN_MANUAL = next(a for a in ("utama", *JADWAL) if a not in NONAKTIF)
 
 
 def jam_buat(slot: str) -> str:
@@ -407,7 +414,10 @@ def cmd_simpan(a):
                      f"slot akun {a.akun}: {', '.join(JADWAL.get(a.akun, {})) or 'tidak ada'} (atau slot manual).")
         a.akun = pemilik_slot
     else:
-        a.akun = a.akun or AKUN_UTAMA
+        a.akun = a.akun or AKUN_MANUAL
+    if a.akun in NONAKTIF:
+        sys.exit(f"Akun {a.akun} nonaktif (antrian.NONAKTIF): tidak bisa diposting. "
+                 f"Akun aktif: {', '.join(x for x in JADWAL if x not in NONAKTIF)}.")
     tujuan = handle_akun(a.akun)
     salah = [f"opsi {i}: watermark gambar {h}, padahal posting ke {tujuan} — render ulang dengan --akun {a.akun}"
              for i, o in enumerate(opsi, 1) if o.get("gambar") and berkas_watermark(o["gambar"]).exists()
@@ -507,7 +517,7 @@ def cmd_skip(a):
 def cmd_status(a):
     d = muat(a.tanggal)
     print(f"Status {d['tanggal']}:")
-    semua = [s for s in SLOT if slot_aktif(s, d["tanggal"]) or s in d["slot"]]
+    semua = [s for s in SLOT if (slot_aktif(s, d["tanggal"]) and AKUN_SLOT[s] not in NONAKTIF) or s in d["slot"]]
     semua += sorted(k for k in d["slot"] if k not in SLOT)
     for sl in semua:
         s = d["slot"].get(sl)
@@ -564,6 +574,8 @@ def cmd_cron_tabel(a):
     """Untuk cron-setup.sh, satu slot per baris:
     akun slot menit_buat jam_buat menit_posting jam_posting hari(cron: * atau 0–6) format"""
     for sl, jam in SLOT.items():
+        if AKUN_SLOT[sl] in NONAKTIF:
+            continue
         jb = jam_buat(sl)
         print(AKUN_SLOT[sl], sl, int(jb[3:]), int(jb[:2]), int(jam[3:]), int(jam[:2]), HARI.get(sl, "*"),
               RUBRIK[sl]["format"])
@@ -588,7 +600,8 @@ def cmd_slot_baru(a):
 
 def cmd_jadwal(a):
     for akun, slot in JADWAL.items():
-        cara = "otomatis tanpa usulan" if akun in OTOMATIS else "usulan + persetujuan"
+        cara = ("NONAKTIF, tidak dijadwalkan" if akun in NONAKTIF
+                else "otomatis tanpa usulan" if akun in OTOMATIS else "usulan + persetujuan")
         print(f"{akun} ({handle_akun(akun)}): tema {TEMA[akun]} ({cara})")
         for s, j in slot.items():
             r = RUBRIK[s]
