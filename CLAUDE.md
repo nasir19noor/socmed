@@ -1,7 +1,8 @@
 # socmed — notes for Claude
 
 Automated Threads content for one personal account, run by an **OpenClaw**
-agent (Claude as the model) that talks to the owner over **WhatsApp**. The
+agent (Claude as the model) that takes the owner's commands over **WhatsApp**
+and sends **every report to Telegram only** (see "Channels" below). The
 agent researches trends, drafts posts in the owner's voice with a rendered
 image, sends them to WhatsApp for approval, and posts only what the owner
 approves. Everything user-facing — content, WhatsApp messages, README,
@@ -123,7 +124,7 @@ re-run after every update.
    `manualN`, posted immediately or by a one-shot cron (`--at`, UTC).
 5. **Weekly report** — cron Sunday 21.00 WIB, or `threads laporan [@akun]`:
    `jalankan laporan buat` prints one block per account; the agent adds 3
-   suggestions, sends one WhatsApp message per account, and stores the
+   suggestions, sends one Telegram message per account, and stores the
    suggestions with `laporan saran`.
 6. **Auto-post** (accounts in `antrian.OTOMATIS` — both) — cron "Threads
    buat <slot>" 60 min before a long-thread slot and 30 min before a short
@@ -295,6 +296,16 @@ API, not stored, no suggestions).
 - **Only the owner's number may approve, revise, skip or trigger content.**
   Other allowlisted numbers can chat with the bot but must be refused for
   content commands.
+- **Channels.** WhatsApp is only the owner's command channel (wizard,
+  proposals, skip/revisi/OK, short replies). Every report — post links and
+  errors (Threads and Instagram, scheduled or manual), the weekly report —
+  goes to Telegram only: cron jobs use `--announce --channel telegram --to
+  $THREADS_TELEGRAM` (the owner's chat id with the OpenClaw bot, in
+  `~/.openclaw/.env`), and SKILL.md tells the agent to use `openclaw message
+  send --channel telegram --target {{TELEGRAM}}` outside cron. `pasang.sh`
+  fills `{{TELEGRAM}}` like `{{PEMILIK}}`; both it and `cron-setup.sh` refuse
+  to run without a valid `THREADS_TELEGRAM`. Changing channels needs a cron
+  reset (existing jobs keep their old `--channel`).
 - **No phone numbers in the repo.** The owner's number is `THREADS_PEMILIK`
   in `~/.openclaw/.env`; SKILL.md and AGENTS-tambahan.md say `{{PEMILIK}}`,
   which `pasang.sh` fills in on the host, and `cron-setup.sh` reads the
@@ -307,7 +318,7 @@ API, not stored, no suggestions).
   renderers need packages (Playwright); everything else is the Python
   standard library — keep it that way.
 - **Secrets live only in `~/.openclaw/.env`** on the host
-  (`THREADS_PEMILIK`, `THREADS_USER_ID`, `THREADS_ACCESS_TOKEN`,
+  (`THREADS_PEMILIK`, `THREADS_TELEGRAM`, `THREADS_USER_ID`, `THREADS_ACCESS_TOKEN`,
   `IMGBB_API_KEY`, optional `KONTEN_VENV`, `THREADS_HANDLE`). `post_threads.py` reads that file
   itself. Never commit a real token; `env.example` holds empty names only.
 - **Times are WIB (Asia/Jakarta).** Recurring cron jobs use `--tz`;

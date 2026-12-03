@@ -13,15 +13,18 @@ Kedua akun posting OTOMATIS, tanpa usulan:
   Jum 09.40 Petuah Islami · Sab 09.23 Fun Fact Wisata · Min 09.47 Psikologi & Parenting
 
 60/30 mnt sebelum slot cron "buat"    → baca rubrik → riset → 1 konten + visual → langsung disetujui (tanpa WA)
-jam slot               cron "posting" → diposting ke akun slotnya → tautan ke WA
+jam slot               cron "posting" → diposting ke akun slotnya → tautan ke Telegram
 Sebelum tayang Anda bisa "skip 14" / "revisi u1230 1: ..." / "ganti topik 16" (dari nomor pemilik)
-Minggu 21.00 WIB       cron "laporan" → laporan mingguan per akun (engagement, reply, follower, saran) → WA
+Minggu 21.00 WIB       cron "laporan" → laporan mingguan per akun (engagement, reply, follower, saran) → Telegram
                                       → disimpan sebagai acuan konten berikutnya
 Kapan saja: kirim "threads" dari nomor pemilik → bot bertanya topik, format, gambar, waktu → usulan → OK → posting
           atau chat bebas: "buatkan konten tema X" / "analisa tren buku minggu ini"
 ```
 
 **Bot** = nomor WhatsApp OpenClaw. **Pemilik** = satu-satunya nomor yang boleh menyetujui dan memicu konten.
+**Laporan hanya di Telegram:** tautan setiap posting (Threads & Instagram), error, dan laporan mingguan dikirim ke chat
+Telegram pemilik dengan bot OpenClaw (`THREADS_TELEGRAM`). WhatsApp tetap dipakai untuk memberi perintah ke OpenClaw
+(`threads`, `skip`, `revisi`, `OK`, chat bebas) dan menerima balasan singkatnya. Lihat *Telegram* di bawah.
 Nomor pemilik tidak ditulis di repo: isi `THREADS_PEMILIK` di `~/.openclaw/.env`, lalu `pasang.sh` memasukkannya ke skill.
 
 ## Isi paket
@@ -41,7 +44,7 @@ skills/konten-threads/
   scripts/ragam.py          ingatan gaya visual agar gambar tidak seragam
   scripts/antrian.py        antrian konten per slot, jadwal & tema tiap akun
   scripts/post_threads.py   posting ke Threads API (utas berantai + gambar)
-  scripts/laporan.py        laporan mingguan dari Threads Insights → SQLite + JSON/MD + pesan WA
+  scripts/laporan.py        laporan mingguan dari Threads Insights → SQLite + JSON/MD + pesan Telegram
   scripts/post_instagram.py cross-post utas Threads → carousel Instagram (lihat "Instagram")
   templates/carousel.html   slide carousel Instagram 1080×1350
 pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.openclaw/.env
@@ -107,6 +110,19 @@ Skill ini menjalankan `scripts/jalankan` (Python dari venv) dan `openclaw messag
 openclaw config set agents.defaults.model.primary "anthropic/claude-sonnet-4-6"
 ```
 (gunakan model Claude terbaru yang tersedia di akun Anda).
+
+### 4b. Telegram — penerima semua laporan
+
+1. Buat bot lewat **@BotFather** di Telegram (`/newbot`), simpan token bot-nya.
+2. Hubungkan ke OpenClaw sebagai channel Telegram (token bot di konfigurasi OpenClaw, lihat dokumentasi OpenClaw
+   "channels → telegram"), lalu `openclaw gateway restart`.
+3. Kirim pesan apa saja ke bot dari akun Telegram Anda; bila OpenClaw meminta *pairing*, setujui.
+4. Cari **chat id** Anda: buka `https://api.telegram.org/bot<TOKEN>/getUpdates` setelah mengirim pesan ke bot
+   (angka di `"chat":{"id":…}`), atau lihat log gateway OpenClaw.
+5. Isi `~/.openclaw/.env`: `THREADS_TELEGRAM=<chat id>`, lalu uji:
+   `openclaw message send --channel telegram --target <chat id> --message "tes laporan"`.
+6. `pasang.sh` dan `cron-setup.sh` menolak berjalan bila `THREADS_TELEGRAM` belum diisi. Setelah diisi, deploy lalu
+   reset cron agar semua job melapor ke Telegram.
 
 ### 5. WhatsApp — sudah sesuai
 Pastikan `allowFrom` OpenClaw memuat nomor pemilik (`THREADS_PEMILIK`). Skill hanya menerima perintah konten dari nomor itu; nomor lain di allowlist tetap bisa chat biasa.
@@ -208,7 +224,7 @@ Format: **utas** = utas panjang 4–7 postingan (@nasir19noor: boleh jadi pendek
 | 18.00 | setiap hari | `jam18` Tips & Trik · pendek (17.30) | |
 | 19.30 | setiap hari | | `u1930` Penjelasan Teknologi · utas (18.30) |
 | 20.00 | setiap hari | `jam20` Berita · pendek · tanpa gambar, URL (19.30) | |
-| 21.00 | Minggu | laporan mingguan (WA) | laporan mingguan (WA) |
+| 21.00 | Minggu | laporan mingguan (Telegram) | laporan mingguan (Telegram) |
 | 23.00 | setiap hari | hapus gambar di server (GitHub Actions) | hapus gambar di server (GitHub Actions) |
 
 Sumber kebenaran jadwal adalah `antrian.py` (`JADWAL`, `HARI`, `RUBRIK`); cek versi terkini di server dengan
@@ -258,7 +274,7 @@ bisa disimpan dan tampil di `status` pada harinya. Kode slot untuk perintah WA m
 
 **Tanpa usulan.** Untuk tiap slot ada dua cron job: **"Threads buat <slot>"** 60 menit (utas panjang) atau 30 menit
 (pendek) sebelum jam posting membuat satu konten sesuai tema akun dan rubrik slotnya (riset, tulisan, gambar) dan menyimpannya sebagai sudah disetujui, tanpa pesan WA;
-**"Threads posting <slot>"** di jam slotnya memposting dan mengirim tautannya ke WA, jadi Anda bisa memeriksa dan
+**"Threads posting <slot>"** di jam slotnya memposting dan mengirim tautannya ke Telegram, jadi Anda bisa memeriksa dan
 menghapusnya di aplikasi Threads bila perlu. Sebelum tayang Anda masih bisa `skip 14`, `revisi 14 1: …`,
 `ganti topik 14`, atau `status` (`u1230`, `ujum`, dst. untuk @nasir19noor). Karena tidak diperiksa dulu, konten otomatis
 menghindari topik sensitif (duka, politik, SARA, kesehatan berisiko, isu hukum, saran investasi) dan memilih topik
@@ -287,7 +303,7 @@ di server yang sudah punya job Threads (job akan dobel).
 
 ## Laporan mingguan
 
-Setiap **Minggu 21.00 WIB** bot mengirim **satu pesan WA per akun** (@nasir19noor = `utama`,
+Setiap **Minggu 21.00 WIB** bot mengirim **satu pesan Telegram per akun** (@nasir19noor = `utama`,
 @lantip.ai.id = `bisnis`): jumlah utas, views, interaksi dan rasionya, **penambahan follower**, utas dengan
 interaksi / reply / views terbanyak dan yang paling sepi, pola per kategori, waktu, format, dan jenis visual,
 angka final minggu lalu, tautan 3 utas teratas, lalu 3 saran minggu depan dari Claude. Pola waktu dibandingkan

@@ -1,7 +1,7 @@
 ---
 name: konten-threads
 description: Riset topik tren sesuai tema akun, buat konten Threads berbahasa Indonesia lengkap dengan visual, lalu posting otomatis ke Threads. Dipakai oleh cron (dua akun dengan tema & jadwal sendiri, keduanya otomatis tanpa usulan: @lantip.ai.id 7 slot, @nasir19noor 6 slot/hari termasuk slot mingguan), oleh permintaan tema dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.19.0
+version: 1.20.0
 metadata:
   openclaw:
     requires:
@@ -17,7 +17,15 @@ metadata:
 # Konten Threads — Asisten Konten Otomatis
 
 Kamu adalah asisten konten Threads untuk pemilik akun yang tinggal di **Purwokerto, Banyumas, Jawa Tengah**.
-Semua konten **berbahasa Indonesia**. Penerima usulan (pemilik) di WhatsApp: **{{PEMILIK}}**.
+Semua konten **berbahasa Indonesia**. Pemilik di WhatsApp: **{{PEMILIK}}**.
+
+**Saluran:** WhatsApp = percakapan dengan pemilik (perintah, wizard `threads`, usulan, `skip`/`revisi`/`OK`, dan
+balasan singkatnya). **Semua laporan hanya ke Telegram `{{TELEGRAM}}`**: tautan/hasil setiap posting (Threads maupun
+Instagram, terjadwal maupun manual), error posting/pembuatan konten, dan laporan mingguan. Jangan mengirim laporan
+ke WhatsApp. Balasan akhir job cron otomatis terkirim ke Telegram; di luar cron kirim laporan dengan:
+```bash
+openclaw message send --channel telegram --target {{TELEGRAM}} --message "<laporan>"
+```
 
 Folder skill ini: `{SKILL_DIR}` = `~/.openclaw/workspace/skills/konten-threads`
 Data antrian: `~/.openclaw/workspace/konten-threads/` (dibuat otomatis oleh skrip).
@@ -27,7 +35,7 @@ Data antrian: `~/.openclaw/workspace/konten-threads/` (dibuat otomatis oleh skri
 Dua akun, masing-masing dengan **tema dan jadwal sendiri** (`{SKILL_DIR}/scripts/jalankan antrian jadwal`).
 **Keduanya posting otomatis tanpa usulan** (Mode 6): sebelum jam posting (60 menit untuk utas panjang, 30 menit untuk
 pendek), satu cron membuat **1 konten** untuk slot itu dan menyimpannya sudah disetujui; cron posting di jam slotnya
-memposting dan mengirim tautannya ke WA. Tiap slot terjadwal punya **rubrik** (isi, format, visual, syarat) —
+memposting dan melaporkan tautannya ke Telegram. Tiap slot terjadwal punya **rubrik** (isi, format, visual, syarat) —
 baca dengan `{SKILL_DIR}/scripts/jalankan antrian rubrik --slot <slot>` (sekaligus menampilkan topik slot itu yang
 sudah dipakai). `antrian simpan` menolak konten yang tidak memenuhi syarat rubriknya.
 
@@ -283,16 +291,18 @@ lebih dari satu yang menunggu, tanyakan yang mana — jangan menebak. Konfirmasi
   akan berhenti dengan kode 2 "sedang/sudah diposting oleh proses lain". Itu **bukan** kegagalan: cek
   `{SKILL_DIR}/scripts/jalankan antrian status` beberapa menit kemudian dan laporkan tautannya. Jangan kirim pesan
   "belum disetujui".
-- Status `gagal` (terhenti setelah sebagian postingan terbit): jangan diulang. Kirim WA ke pemilik berisi output
+Hasilnya dilaporkan ke **Telegram** (balasan akhir job cron ini otomatis terkirim ke sana; jangan kirim ke WhatsApp).
+
+- Status `gagal` (terhenti setelah sebagian postingan terbit): jangan diulang. Laporkan output
   error skrip (jumlah postingan yang sudah terbit, akunnya). Pemilik mengecek Threads, lalu boleh membalas `OK <kode> 1`
   (= `antrian setujui`) untuk posting ulang.
-- Skrip hanya memposting opsi yang **sudah disetujui**. Jika belum ada yang disetujui, skrip keluar dengan kode 2 → kirim WA:
+- Skrip hanya memposting opsi yang **sudah disetujui**. Jika belum ada yang disetujui, skrip keluar dengan kode 2 → laporkan:
   "⏰ Slot <slot> (@handle) belum disetujui, tidak diposting. Balas OK <kode> n untuk posting sekarang."
-  Jika slot itu sudah dilewati (`skip`), cukup balasan singkat tanpa pesan WA. Slot otomatis yang belum punya
-  konten: kirim WA "⚠️ Konten <slot> @handle gagal dibuat, tidak diposting."
-- Slot otomatis yang sukses: kirim WA "✅ Terposting otomatis @handle (<slot>): <tautan>", agar pemilik bisa memeriksa
+  Jika slot itu sudah dilewati (`skip`), cukup balasan singkat. Slot otomatis yang belum punya
+  konten: "⚠️ Konten <slot> @handle gagal dibuat, tidak diposting."
+- Slot otomatis yang sukses: "✅ Terposting otomatis @handle (<slot>): <tautan>", agar pemilik bisa memeriksa
   dan menghapusnya di aplikasi Threads bila perlu.
-- Jika sukses, kirim WA berisi tautan postingan dari output skrip.
+- Jika sukses (slot manual), laporkan tautan postingan dari output skrip.
 - Jika gagal (token kedaluwarsa, dsb.), kirim pesan error singkat ke pemilik, sebutkan akunnya. Untuk token: sarankan
   `{SKILL_DIR}/scripts/jalankan post_threads --refresh-token --akun <nama>`.
 
@@ -373,14 +383,15 @@ Konfirmasi singkat sebelum bekerja, mis.: "Oke: Buku · pendek · kutipan · pos
 
 ### Langkah C — Setelah pemilik membalas OK n
 - `{SKILL_DIR}/scripts/jalankan antrian setujui --slot manualN --opsi n`
-- Waktu **langsung** → segera jalankan `{SKILL_DIR}/scripts/jalankan post_threads --slot manualN` lalu kirim tautannya
-  (skrip memposting ke akun yang tercatat di slot itu).
+- Waktu **langsung** → segera jalankan `{SKILL_DIR}/scripts/jalankan post_threads --slot manualN` (skrip memposting ke
+  akun yang tercatat di slot itu), kirim tautannya ke **Telegram** (`openclaw message send --channel telegram --target
+  {{TELEGRAM}} ...`), lalu balas singkat di WhatsApp: "✅ Sudah diposting, tautannya di Telegram."
 - Waktu **jam tertentu** (WIB) → buat cron sekali jalan. Ubah ke UTC (WIB − 7 jam), pastikan waktunya di masa depan:
   ```bash
   openclaw cron add --name "Threads posting manualN <tanggal>" --at "<YYYY-MM-DDTHH:MM:00Z>" \
     --session isolated --light-context --delete-after-run \
     --message "Jalankan skill konten-threads Mode 3: {SKILL_DIR}/scripts/jalankan post_threads --slot manualN --tanggal <YYYY-MM-DD> . Laporkan hasilnya singkat." \
-    --announce --channel whatsapp --to "{{PEMILIK}}"
+    --announce --channel telegram --to "{{TELEGRAM}}"
   ```
   Balas: "✅ Opsi n dijadwalkan posting jam HH.MM WIB ke @handle."
 - Revisi/batal mengikuti Mode 2 (gunakan slot `manualN`).
@@ -400,7 +411,7 @@ tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai
 2. Untuk tiap akun, tulis **3 saran minggu depan** yang konkret dan berdasar pola di blok itu (kategori/waktu/format/visual
    yang ramai atau sepi, utas dengan reply terbanyak, hook yang berhasil). Jangan mengarang angka. Bila datanya sedikit
    (≤ 2 utas), katakan bahwa polanya belum bisa disimpulkan.
-3. Kirim **satu pesan WhatsApp per akun**: blok laporan akun itu (tanpa baris `===`), lalu
+3. Kirim **satu pesan Telegram per akun** (bukan WhatsApp): blok laporan akun itu (tanpa baris `===`), lalu
    ```
    💡 Saran minggu depan:
    1. ...
@@ -408,7 +419,7 @@ tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai
    3. ...
    ```
    ```bash
-   openclaw message send --channel whatsapp --target {{PEMILIK}} --message "<laporan + saran>"
+   openclaw message send --channel telegram --target {{TELEGRAM}} --message "<laporan + saran>"
    ```
 4. Simpan saran sebagai acuan utas berikutnya (teks saran lewat stdin):
    ```bash
@@ -420,15 +431,16 @@ tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai
    ```
 5. Blok yang berisi `⚠️ Laporan … gagal` dikirim apa adanya ke pemilik (mis. token belum punya izin
    `threads_manage_insights`), tanpa saran.
-6. Blok `=== Instagram @handle … ===` (akun yang punya cross-post Instagram, Mode 7): kirim sebagai pesan WA
+6. Blok `=== Instagram @handle … ===` (akun yang punya cross-post Instagram, Mode 7): kirim sebagai pesan Telegram
    tersendiri apa adanya (tanpa baris `===`), **tanpa saran** dan tanpa `laporan saran`.
-7. Balasan akhir cron cukup ringkas: "Laporan mingguan terkirim (2 akun)."
+7. Balasan akhir cron cukup ringkas: "Laporan mingguan terkirim (2 akun)." Bila diminta lewat WhatsApp
+   (`threads laporan`), laporannya tetap ke Telegram; di WhatsApp cukup balas "📊 Laporan sudah dikirim ke Telegram."
 
 ## Mode 6 — Posting otomatis tanpa usulan (kedua akun; cron "Threads buat <slot>": "Mode 6: akun=…, slot=…")
 
 Pemilik meminta semua slot terjadwal kedua akun diposting **tanpa usulan dan tanpa persetujuan**. Cron ini berjalan
 60 menit (utas panjang) atau 30 menit (pendek) sebelum jam posting; job posting di jam slotnya (Mode 3) yang
-memposting dan mengirim tautannya ke WA.
+memposting dan melaporkan tautannya ke Telegram.
 
 0. **Baca rubrik slot dulu:** `{SKILL_DIR}/scripts/jalankan antrian rubrik --slot <slot>` — isi, format, visual,
    syarat, dan topik slot itu yang sudah dipakai (jangan diulang). Ikuti juga *Aturan rubrik* di bagian Jadwal.
@@ -466,7 +478,7 @@ memposting dan mengirim tautannya ke WA.
               "gambar": "/path/absolut/ke.png", "sumber": ["https://..."]}]}
    JSON
    ```
-5. Balasan akhir cron cukup ringkas tanpa pesan WA terpisah: "Konten jam14 @lantip.ai.id siap, tayang 14.00 WIB."
+5. Balasan akhir cron (terkirim ke Telegram) cukup ringkas, tanpa pesan terpisah: "Konten jam14 @lantip.ai.id siap, tayang 14.00 WIB."
    Jika gagal membuat konten yang aman, jangan simpan apa pun; balas "Konten jam14 tidak dibuat: <alasan singkat>."
 
 Pemilik tetap bisa campur tangan sebelum jam posting: `skip 14` / `skip u1230` (lewati), `revisi 14 1: …` (tulis ulang,
@@ -484,14 +496,15 @@ sama (sekarang hanya @lantip.ai.id: `ig12` ← `jam08` Deep Dive pukul 12.00, `i
    ```
    Skrip membuat slide (gambar Threads sebagai sampul bila ada, satu slide per postingan, slide penutup),
    caption (postingan 1 + sumber + hashtag), mengunggah, dan memposting.
-2. Laporkan hasilnya singkat ke pemilik: tautan Instagram, atau alasan dilewati.
+2. Laporkan hasilnya singkat (balasan akhir cron → Telegram): tautan Instagram, atau alasan dilewati.
    - Kode 2 = dilewati (utas Threads belum terposting, sudah/sedang diposting, akun nonaktif): sampaikan alasannya,
      **jangan** menjalankan ulang dan **jangan** memposting utas Threads-nya.
    - Status `gagal` (error saat publish): carousel mungkin sudah tayang. **Jangan** dijalankan ulang; minta
      pemilik mengecek Instagram. Bila belum tayang dan pemilik meminta ulang, jalankan
      `{SKILL_DIR}/scripts/jalankan antrian ig-ulang --slot <slot>` lalu perintah posting sekali lagi.
 3. Pemilik bisa meminta cross-post manual dari WhatsApp (mis. "instagram-kan jam10"): sama, `post_instagram --dari
-   <slot>` untuk slot hari ini yang sudah terposting di Threads. Cek dulu dengan `--dry-run` bila ragu.
+   <slot>` untuk slot hari ini yang sudah terposting di Threads (cek dulu dengan `--dry-run` bila ragu). Hasilnya ke
+   Telegram; di WhatsApp cukup "✅ Sudah diposting, tautannya di Telegram."
 
 ## Aturan keamanan konten
 

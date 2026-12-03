@@ -3,7 +3,8 @@
 #   bash pasang.sh
 #
 # - Menyalin skills/konten-threads ke ~/.openclaw/workspace/skills/konten-threads.
-# - Mengisi nomor pemilik (THREADS_PEMILIK di ~/.openclaw/.env) ke SKILL.md.
+# - Mengisi nomor pemilik (THREADS_PEMILIK di ~/.openclaw/.env) dan chat Telegram penerima laporan
+#   (THREADS_TELEGRAM) ke SKILL.md.
 #   Nomor itu sengaja tidak ditulis di repo.
 # - Contoh gaya yang sudah tersimpan di server (referensi/contoh-postingan.md,
 #   diisi lewat "contoh: ..." dari WhatsApp) TIDAK ditimpa.
@@ -25,6 +26,12 @@ if ! [[ "$PEMILIK" =~ ^\+[0-9]{9,15}$ ]]; then
   echo "THREADS_PEMILIK belum diisi dengan benar di $ENV_FILE (mis. THREADS_PEMILIK=+62812xxxxxxx)" >&2
   exit 1
 fi
+# Laporan posting & laporan mingguan hanya ke Telegram (chat id pemilik dengan bot OpenClaw).
+TELEGRAM="$( (grep -E '^THREADS_TELEGRAM=' "$ENV_FILE" 2>/dev/null || true) | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
+if ! [[ "$TELEGRAM" =~ ^-?[0-9]{5,20}$ ]]; then
+  echo "THREADS_TELEGRAM belum diisi dengan benar di $ENV_FILE (chat id Telegram, mis. THREADS_TELEGRAM=123456789)" >&2
+  exit 1
+fi
 
 # Contoh gaya di server disimpan dulu, lalu dikembalikan setelah disalin.
 CONTOH="$TUJUAN/referensi/contoh-postingan.md"
@@ -39,7 +46,7 @@ rm -rf "$TUJUAN"
 cp -r "$REPO/skills/konten-threads" "$TUJUAN"
 find "$TUJUAN" -name '__pycache__' -type d -prune -exec rm -rf {} +
 chmod +x "$TUJUAN/scripts/jalankan"
-sed -i "s/{{PEMILIK}}/$PEMILIK/g" "$TUJUAN/SKILL.md"
+sed -i -e "s/{{PEMILIK}}/$PEMILIK/g" -e "s/{{TELEGRAM}}/$TELEGRAM/g" "$TUJUAN/SKILL.md"
 
 if [ -n "$SIMPAN" ]; then
   cp "$SIMPAN" "$CONTOH"
@@ -63,7 +70,7 @@ fi
   echo "$AKHIR"
 } >> "$AGENTS"
 
-if grep -q "{{PEMILIK}}" "$TUJUAN/SKILL.md" "$AGENTS"; then
+if grep -qE "\{\{(PEMILIK|TELEGRAM)\}\}" "$TUJUAN/SKILL.md" "$AGENTS"; then
   echo "Gagal mengisi nomor pemilik." >&2
   exit 1
 fi

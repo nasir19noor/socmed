@@ -2,7 +2,7 @@
 # Mendaftarkan cron job konten Threads di OpenClaw (zona waktu WIB). Kedua akun posting otomatis
 # tanpa usulan: job "buat" sebelum jam posting membuat & menyimpan konten (Mode 6; 60 menit sebelumnya
 # untuk utas panjang, 30 menit untuk pendek), job "posting" di jam slotnya memposting dan mengirim
-# tautannya ke WA (Mode 3).
+# tautannya ke Telegram (Mode 3).
 #   akun bisnis (@lantip.ai.id): jam08 … jam20 (tiap 2 jam, satu rubrik per slot) -> 7 buat + 7 posting
 #   akun utama (@nasir19noor):   NONAKTIF (antrian.NONAKTIF, akun dinonaktifkan permanen) -> 0
 #   cross-post Instagram (antrian.JADWAL_IG: ig12 <- jam08, ig19 <- jam16)       -> 2
@@ -22,12 +22,12 @@ if [[ -n "$BAGIAN" && "$BAGIAN" != reset ]]; then
   exit 1
 fi
 
-# Nomor penerima laporan & pemberi perintah: THREADS_PEMILIK di ~/.openclaw/.env
-# (tidak ditulis di repo).
+# Semua hasil job (tautan posting, error, laporan mingguan) hanya ke Telegram: THREADS_TELEGRAM (chat id
+# pemilik dengan bot OpenClaw) di ~/.openclaw/.env, tidak ditulis di repo. WhatsApp tetap untuk perintah pemilik.
 ENV_FILE="$HOME/.openclaw/.env"
-PEMILIK="$(grep -E '^THREADS_PEMILIK=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
-if ! [[ "$PEMILIK" =~ ^\+[0-9]{9,15}$ ]]; then
-  echo "THREADS_PEMILIK belum diisi dengan benar di $ENV_FILE (mis. THREADS_PEMILIK=+62812xxxxxxx)" >&2
+TELEGRAM="$( (grep -E '^THREADS_TELEGRAM=' "$ENV_FILE" 2>/dev/null || true) | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
+if ! [[ "$TELEGRAM" =~ ^-?[0-9]{5,20}$ ]]; then
+  echo "THREADS_TELEGRAM belum diisi dengan benar di $ENV_FILE (chat id Telegram, mis. THREADS_TELEGRAM=123456789)" >&2
   exit 1
 fi
 TZ_ID="Asia/Jakarta"
@@ -103,12 +103,12 @@ openclaw config set cron.enabled true
 while read -r AKUN SLOT MENIT JAM_BUAT MENIT_POST JAM HARI FORMAT; do
   openclaw cron add --name "Threads buat $SLOT" --cron "$MENIT $JAM_BUAT * * $HARI" --tz "$TZ_ID" \
     --session isolated \
-    --message "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$SLOT ($FORMAT, posting $(printf %02d.%02d "$JAM" "$MENIT_POST") WIB). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $SLOT . Tanpa usulan ke WA." \
-    --announce --channel whatsapp --to "$PEMILIK"
+    --message "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$SLOT ($FORMAT, posting $(printf %02d.%02d "$JAM" "$MENIT_POST") WIB). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $SLOT . Tanpa usulan ke WhatsApp." \
+    --announce --channel telegram --to "$TELEGRAM"
   openclaw cron add --name "Threads posting $SLOT" --cron "$MENIT_POST $JAM * * $HARI" --tz "$TZ_ID" \
     --session isolated --light-context \
     --message "Jalankan skill konten-threads Mode 3: $SKRIP post_threads --slot $SLOT . Laporkan hasilnya singkat (tautan postingan, atau alasan tidak diposting)." \
-    --announce --channel whatsapp --to "$PEMILIK"
+    --announce --channel telegram --to "$TELEGRAM"
 done <<< "$TABEL"
 
 # Per cross-post Instagram: carousel dari utas slot sumber yang sudah terposting (Mode 7).
@@ -117,14 +117,14 @@ while read -r AKUN SLOT DARI MENIT JAM; do
   openclaw cron add --name "Threads instagram $SLOT" --cron "$MENIT $JAM * * *" --tz "$TZ_ID" \
     --session isolated --light-context \
     --message "Jalankan skill konten-threads Mode 7: $SKRIP post_instagram --dari $DARI . Laporkan hasilnya singkat (tautan Instagram, atau alasan tidak diposting)." \
-    --announce --channel whatsapp --to "$PEMILIK"
+    --announce --channel telegram --to "$TELEGRAM"
 done <<< "$TABEL_IG"
 
 # ---- Laporan mingguan (Minggu 21.00 WIB, setelah posting terakhir) ----
 openclaw cron add --name "Threads laporan mingguan" --cron "0 21 * * 0" --tz "$TZ_ID" \
   --session isolated \
-  --message "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun, satu pesan WA per akun ke $PEMILIK, lalu simpan sarannya." \
-  --announce --channel whatsapp --to "$PEMILIK"
+  --message "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun, satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya." \
+  --announce --channel telegram --to "$TELEGRAM"
 
 openclaw cron list
 echo "Selesai: $N_JOB job Threads. Uji: openclaw cron run <id \"Threads buat jam10\">, lalu jalankan antrian status."
