@@ -1,7 +1,7 @@
 ---
 name: konten-threads
-description: Riset topik tren sesuai tema akun, buat konten Threads berbahasa Indonesia lengkap dengan visual, lalu posting otomatis ke Threads. Dipakai oleh cron (dua akun dengan tema & jadwal sendiri, keduanya otomatis tanpa usulan: @lantip.ai.id 7 slot, @nasir19noor 6 slot/hari termasuk slot mingguan), oleh permintaan tema dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.20.0
+description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting 2× sehari hanya ke Instagram (10.00 Deep Dive, 19.00 Kisah Nyata) (cron Mode 6 + Mode 7, tanpa usulan). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
+version: 1.21.0
 metadata:
   openclaw:
     requires:
@@ -33,16 +33,37 @@ Data antrian: `~/.openclaw/workspace/konten-threads/` (dibuat otomatis oleh skri
 ## Jadwal, tema & slot
 
 Dua akun, masing-masing dengan **tema dan jadwal sendiri** (`{SKILL_DIR}/scripts/jalankan antrian jadwal`).
-**Keduanya posting otomatis tanpa usulan** (Mode 6): sebelum jam posting (60 menit untuk utas panjang, 30 menit untuk
-pendek), satu cron membuat **1 konten** untuk slot itu dan menyimpannya sudah disetujui; cron posting di jam slotnya
-memposting dan melaporkan tautannya ke Telegram. Tiap slot terjadwal punya **rubrik** (isi, format, visual, syarat) —
-baca dengan `{SKILL_DIR}/scripts/jalankan antrian rubrik --slot <slot>` (sekaligus menampilkan topik slot itu yang
-sudah dipakai). `antrian simpan` menolak konten yang tidak memenuhi syarat rubriknya.
+
+**Status saat ini: Threads nonaktif untuk kedua akun** (`antrian.NONAKTIF = {utama, bisnis}`; keduanya
+dinonaktifkan permanen oleh Threads). Tidak ada yang diposting ke Threads: tidak ada cron posting Threads, dan
+`post_threads` menolak (kode 2) setiap slot milik akun nonaktif. Jadwal dan rubrik Threads di bawah tetap disimpan
+sebagai acuan isi rubrik dan agar mudah diaktifkan lagi.
+
+**Yang berjalan: Instagram @lantip.ai.id, 2× sehari, otomatis tanpa usulan.** Dua rubrik `bisnis` dibuat
+setiap hari, tetapi **hanya untuk Instagram**, di jam Instagram (`antrian.JADWAL_IG`):
+
+| Dibuat | Slot konten | Tayang Instagram | Rubrik | Format di Instagram |
+|--------|-------------|------------------|--------|---------------------|
+| 09.00 | `jam08` | `ig10` 10.00 | **Deep Dive** | panjang → **carousel** |
+| 18.00 | `jam16` | `ig19` 19.00 | **Kisah Nyata** | panjang → **carousel** |
+
+Konten tetap disimpan dengan **nama slot sumbernya** (`antrian simpan --slot jam08`, `post_instagram --dari jam08`);
+`ig10` dan `ig19` hanya nama jadwal Instagram. Job cron (5): `Threads buat <slot>` (Mode 6, 60 menit sebelum tayang
+untuk panjang, 30 menit untuk pendek) + `Threads instagram <ig>` (Mode 7) per baris tabel, ditambah laporan mingguan.
+Job Instagram dan job pembuatnya hanya terdaftar bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `.env`.
+Slot `bisnis` lain (`jam10` Kisah Fiktif, `jam12` Fun Fact, `jam14` Kutipan Tokoh, `jam18` Tips & Trik, `jam20`
+Berita) dan semua slot `utama` **tidak dibuat dan tidak dipublikasikan** di mana pun selama Threads nonaktif.
+
+Tiap slot terjadwal punya **rubrik** (isi, format, visual, syarat) — baca dengan
+`{SKILL_DIR}/scripts/jalankan antrian rubrik --slot <slot>` (sekaligus menampilkan topik slot itu yang sudah dipakai;
+untuk slot di atas tertulis `Tayang: Instagram HH:MM WIB (igNN), tidak ke Threads`). `antrian simpan` menolak
+konten yang tidak memenuhi syarat rubriknya.
 
 **Akun `bisnis` — @lantip.ai.id.** Tema: **teknologi** (AI, cloud, DevOps, keamanan, software). Bisnis hanya
 diselipkan **sebagai sisi bisnis teknologi** (startup, produk, industri teknologi, dampak teknologi ke cara kerja),
 bukan bisnis umum. Nada: praktis, tetap "saya" — tanpa pengalaman pribadi karangan (kisah fiktif hanya di rubrik
-`jam10`, dengan pengakuan fiktif). Posting 7× sehari, satu rubrik per slot:
+`jam10`, dengan pengakuan fiktif). Rubrik per slot (jadwal Threads lama, **nonaktif**; jam yang berlaku untuk dua
+rubrik Instagram ada di tabel atas, rubrik lain tidak dipublikasikan):
 
 | Dibuat | Slot | Rubrik | Format | Visual |
 |--------|------|--------|--------|--------|
@@ -74,8 +95,11 @@ Aturan rubrik:
 - **Berita (`jam20`)**: berita ≤ 24 jam dari media kredibel; ringkas apa yang terjadi dan kenapa penting, lalu
   **URL berita yang benar-benar kamu baca** di postingan 1 (tidak menebak URL). **Tanpa `gambar`** — Threads
   menampilkan kartu pratinjau tautan. Jangan mengulang topik `jam08` hari itu.
+- **Rubrik khusus Instagram (`jam08`, `jam16`)**: tulis untuk Instagram, bukan Threads (lihat Mode 6). Keduanya
+  rubrik panjang dan menjadi carousel (sampul gambar, satu slide per postingan, slide penutup). Bila kelak rubrik
+  pendek ditambahkan ke `JADWAL_IG`, rubrik itu tayang sebagai **satu gambar** yang harus berdiri sendiri.
 
-**Akun `utama` — @nasir19noor.** Tema: **personal & pengetahuan** — berita teknologi dan dampaknya bagi
+**Akun `utama` — @nasir19noor (nonaktif di Threads; tidak ada slot yang dibuat).** Tema: **personal & pengetahuan** — berita teknologi dan dampaknya bagi
 Indonesia, kisah tokoh, humor, fun fact, penjelasan teknologi, budaya Jawa, kuliner, petuah sufi, wisata/geografi,
 psikologi/parenting. Nada personal dan hangat, tetapi **bukan cerita keseharian karangan**: jangan menulis seolah
 pemilik baru saja membeli, makan, mengalami, atau berbicara dengan anak/orang lain bila itu tidak pernah ia ceritakan
@@ -145,11 +169,16 @@ Batas Threads: **500 karakter per postingan** (emoji dihitung sesuai byte UTF-8 
 ## Akun Threads
 
 Daftar akun (nama + handle + jam terjadwal, tanpa token): `{SKILL_DIR}/scripts/jalankan post_threads --daftar-akun`.
+Saat ini keduanya tercantum `nonaktif (antrian.NONAKTIF), tidak dijadwalkan` — **tidak ada akun Threads aktif**.
 
 - **Slot terjadwal milik satu akun**: `jam08`…`jam20` → `bisnis`, `u…` (`u09`, `u1230`, … `usen` … `umin`) → `utama`. `antrian simpan`
   untuk slot terjadwal otomatis memakai akun pemilik slotnya — jangan beri `--akun` untuk slot terjadwal.
-- Di luar jadwal, kedua akun bisa diposting **sesuai permintaan** lewat Mode 4: pemilik menyebut akunnya, mis.
-  `threads @bisnis teknologi pendek` atau `threads akun bisnis …`. Tanpa sebutan akun → `utama`.
+  Dua slot `bisnis` di tabel Instagram (`jam08`, `jam16`) tetap bisa disimpan walau akunnya nonaktif di Threads (khusus Instagram);
+  slot terjadwal akun nonaktif lainnya ditolak `antrian simpan`.
+- Permintaan **sesuai permintaan** (Mode 4, slot manual) hanya bisa bila ada akun Threads aktif. Selama kedua akun
+  nonaktif, `antrian simpan` untuk slot manual ditolak ("Tidak ada akun Threads aktif (antrian.NONAKTIF) …");
+  lihat Mode 4 untuk balasannya. Bila suatu akun aktif lagi: pemilik menyebut akunnya, mis.
+  `threads @bisnis teknologi pendek`; tanpa sebutan → akun aktif bawaan (`utama`, atau akun aktif pertama).
   Jika akun yang disebut tidak ada di daftar, sebutkan akun yang tersedia dan tanyakan maksudnya.
 - **Semua akun memakai gaya bahasa, contoh, dan aturan yang sama**; yang berbeda tema dan tujuan posting.
 - Akun dicatat di antrian saat menyimpan usulan (`antrian simpan --akun <nama>`); `post_threads --slot` otomatis
@@ -255,21 +284,30 @@ Akun diambil dari permintaan atau slotnya (`jam…` = bisnis, `u…` = utama).
 **Hanya pemilik ({{PEMILIK}})** yang boleh menyetujui, merevisi, melewati, atau meminta konten Threads.
 Nomor lain di allowlist boleh chat biasa dengan bot, tetapi jika mereka mengirim
 "OK n", "revisi", "skip", atau meminta posting ke Threads, tolak dengan sopan dan jangan menjalankan skrip apa pun.
-Slot terjadwal kedua akun otomatis (Mode 6) dan **tidak perlu `OK`**. Sebelum jam posting pemilik bisa
+Slot terjadwal otomatis (Mode 6) dan **tidak perlu `OK`**. Sebelum jam tayang pemilik bisa
 `skip <kode>` atau `revisi <kode> 1: …` (`revisi` menyimpan dengan `antrian ganti`, slot tetap otomatis).
-Kode slot: angka jam = akun bisnis (`14` = `jam14`); akun utama memakai nama slotnya (`u09`, `u1230`, `u15`, `u17`,
-`u1930`, atau slot mingguan `usen`/`usel`/`urab`/`ukam`/`ujum`/`usab`/`umin`; "jumat" = `ujum`, dst.); `12` tanpa
-`u` selalu `jam12`. Jika kode tidak jelas, tanyakan — jangan menebak.
+Kode slot: angka jam = **slot konten** akun bisnis (`08` = `jam08`; `16` tanpa `u` selalu `jam16`). Untuk konten
+Instagram, pemilik bisa juga menyebut slot IG atau jam tayangnya: `ig10`/"yang jam 10" = `jam08` (Deep Dive),
+`ig19`/"yang jam 7 malam" = `jam16` (Kisah Nyata) — perintah `antrian` selalu memakai slot kontennya
+(`--slot jam08`), bukan `ig10`. Perhatikan: "skip 08" = `jam08` (Deep Dive, tayang 10.00 di Instagram); "skip 10"
+secara harfiah = `jam10` (Kisah Fiktif, tidak dibuat), jadi pemilik hampir pasti maksud konten yang tayang jam
+10.00 (`jam08`) — tanyakan dulu bila ragu. Slot `bisnis` lain tidak berisi konten. Akun utama memakai
+nama slotnya (`u09`, `u1230`, `u15`, `u17`, `u1930`, atau slot mingguan `usen`/`usel`/`urab`/`ukam`/`ujum`/`usab`/`umin`;
+"jumat" = `ujum`, dst.), tetapi selama nonaktif slot itu tidak berisi konten. Jika kode tidak jelas, tanyakan —
+jangan menebak. Setelah konten diklaim/diposting ke Instagram (`ig` berstatus `memposting`, `terposting`, atau
+`gagal`), `skip`, `revisi`, dan `ganti topik` ditolak skrip; sampaikan status Instagram-nya ke pemilik.
 `OK n` hanya untuk usulan yang memang menunggu persetujuan (`manualN` atau permintaan "buatkan konten"); jika ada
 lebih dari satu yang menunggu, tanyakan yang mana — jangan menebak. Konfirmasi selalu menyebut handle akunnya. Pesan yang diawali "threads" selalu ditangani Mode 4.
 
 - **`OK n`** → `{SKILL_DIR}/scripts/jalankan antrian setujui --slot <slot> --opsi n`
   Balas: "✅ Opsi n disetujui, akan diposting jam HH.MM WIB ke @handle." Jika jam posting sudah lewat, tanyakan "Posting sekarang?" dan bila ya jalankan Mode 3 untuk slot itu.
+  (Selama tidak ada akun Threads aktif, tidak ada usulan yang menunggu `OK`.)
 - **`revisi n: <instruksi>`** → tulis ulang opsi n sesuai instruksi (render ulang visual bila judul berubah), simpan dengan
   `antrian.py ganti --slot <slot> --opsi n` (JSON satu opsi via stdin), kirim ulang opsi tersebut.
 - **`ganti topik [kode]`** → slot terjadwal: ulangi Mode 6 untuk slot itu dengan topik berbeda (simpan menimpa,
   tetap otomatis); usulan manual: ulangi Mode 1 untuk slot itu.
-- **`skip [kode]`** → `antrian.py skip --slot <slot>`; balas "Slot <slot> (@handle) dilewati hari ini."
+- **`skip [kode]`** → `antrian.py skip --slot <slot>`; balas "Slot <slot> (@handle) dilewati hari ini." Untuk
+  konten Instagram sebutkan juga jam tayangnya, mis. "Slot jam08 (@lantip.ai.id, Instagram 10.00) dilewati hari ini."
 - **`status`** → `antrian.py status` dan laporkan ringkas.
 - **`contoh: <teks postingan>`** → simpan sebagai acuan gaya. Tentukan label singkat sendiri (pilar + jenis, mis. "budaya Jawa · pepatah"):
   `{SKILL_DIR}/scripts/jalankan contoh tambah --label "<label>"` (teks via stdin, persis seperti dikirim, tanpa diubah).
@@ -278,9 +316,19 @@ lebih dari satu yang menunggu, tanyakan yang mana — jangan menebak. Konfirmasi
 - **Permintaan bebas**, mis. "buatkan konten tema parenting gen alpha", "analisa tren buku minggu ini":
   - *Analisa*: riset lalu kirim ringkasan 5–8 poin + 3 ide konten (dengan sumber).
   - *Buatkan konten*: tangani lewat **Mode 4** (slot manual, 2 opsi, tunggu `OK`) untuk akun yang disebut
-    (`@lantip.ai.id`/bisnis, `@nasir19noor`/utama; tanpa sebutan → utama). Slot terjadwal sudah diisi otomatis.
+    (`@lantip.ai.id`/bisnis, `@nasir19noor`/utama; tanpa sebutan → akun aktif bawaan). Slot terjadwal sudah diisi
+    otomatis. Selama tidak ada akun Threads aktif, balas seperti Mode 4 (tidak ada akun Threads aktif).
 
-## Mode 3 — Posting (dipanggil cron: "Posting slot=…")
+## Mode 3 — Posting ke Threads (dipanggil cron: "Posting slot=…")
+
+**Saat ini tidak ada akun Threads aktif**, jadi `cron-setup.sh` tidak mendaftarkan job `Threads posting …`. Jika
+Mode 3 tetap terpanggil (job lama yang belum di-reset, atau permintaan manual), `post_threads` keluar dengan kode 2
+"Slot <slot> untuk akun <akun> yang nonaktif di Threads (antrian.NONAKTIF), tidak diposting." tanpa memanggil API.
+Itu bukan kegagalan: laporkan singkat "Threads nonaktif untuk @handle, slot <slot> tidak diposting.", jangan diulang,
+dan **jangan** memposting kontennya ke Instagram dari sini (Instagram punya jadwal sendiri, Mode 7). Bila job lama
+masih ada, sarankan pemilik menjalankan deploy dengan **reset_cron**.
+
+Bila suatu akun aktif lagi di Threads:
 
 ```bash
 {SKILL_DIR}/scripts/jalankan post_threads --slot <slot>
@@ -312,9 +360,27 @@ Hasilnya dilaporkan ke **Telegram** (balasan akhir job cron ini otomatis terkiri
 
 **Pemicu:** pesan dari **{{PEMILIK}}** yang isinya `threads` atau diawali `threads` (huruf besar/kecil bebas),
 mis. `threads`, `Threads parenting pendek`, `threads buku panjang kutipan sekarang`, `threads @bisnis teknologi`.
-**Akun tujuan:** `@nama` atau "akun nama" di pesan pemicu (lihat bagian *Akun Threads*); tidak disebut → akun bawaan (`utama`, atau `bisnis` selama `utama` nonaktif). **@nasir19noor (`utama`) saat ini
-nonaktif** (dinonaktifkan permanen oleh Threads): bila pemilik memintanya, katakan akun itu nonaktif dan tawarkan @lantip.ai.id.
 Pesan dari nomor lain → balas: "Maaf, fitur Threads hanya untuk pemilik akun." dan berhenti.
+
+**Saat ini tidak ada akun Threads aktif** (@nasir19noor dan @lantip.ai.id dinonaktifkan permanen oleh Threads;
+`antrian.NONAKTIF`). Jangan jalankan wizard dan jangan membuat slot manual (`antrian simpan` untuk slot manual
+ditolak: "Tidak ada akun Threads aktif (antrian.NONAKTIF) …"). Balas di WhatsApp:
+```
+Threads sedang nonaktif untuk kedua akun (@nasir19noor dan @lantip.ai.id), jadi tidak bisa posting ke Threads.
+Konten @lantip.ai.id sekarang tayang di Instagram 2× sehari (10.00 Deep Dive, 19.00 Kisah Nyata).
+Mau saya posting salah satu konten hari ini ke Instagram sekarang? Sebutkan slotnya (jam08 atau jam16).
+```
+Bila pemilik memilih slot: cek `{SKILL_DIR}/scripts/jalankan antrian status` — hanya konten **hari ini** yang sudah
+tersimpan dan `disetujui`, dan yang Instagram-nya belum `terposting`/`memposting`. Jalankan **sekali**
+`{SKILL_DIR}/scripts/jalankan post_instagram --dari <slot>` (pakai `--dry-run` dulu bila ragu), kirim hasilnya ke
+Telegram, dan balas di WhatsApp "✅ Sudah diposting ke Instagram, tautannya di Telegram." Konten yang sudah
+diposting lebih awal tidak akan diposting lagi oleh job jadwalnya (job itu berhenti dengan kode 2). Jika slotnya belum
+punya konten, katakan kontennya belum dibuat (dibuat otomatis sebelum jam tayangnya); jangan membuat konten baru di
+luar jadwal kecuali pemilik memintanya secara jelas.
+
+Langkah A–C di bawah hanya berlaku bila suatu akun aktif lagi di Threads.
+**Akun tujuan:** `@nama` atau "akun nama" di pesan pemicu (lihat bagian *Akun Threads*); tidak disebut → akun aktif
+bawaan (`antrian.AKUN_MANUAL`). Bila akun yang diminta nonaktif, katakan akun itu nonaktif dan tawarkan akun yang aktif.
 
 ### Langkah A — Tanya-jawab (wizard)
 Ambil jawaban yang sudah ada di pesan pemicu, lalu tanyakan **hanya yang belum diketahui** — **semua dalam SATU pesan** bernomor,
@@ -401,11 +467,18 @@ tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai
 
 ## Mode 5 — Laporan mingguan (cron Minggu 21.00 WIB, atau pesan `threads laporan [@akun]`)
 
+**Saat ini laporannya hanya Instagram.** Akun di `antrian.NONAKTIF` dilewati di bagian Threads (tanpa panggilan
+API Threads), jadi keluarannya hanya blok `=== Instagram @lantip.ai.id … ===` (langkah 6). Tidak ada blok Threads,
+jadi **langkah 2–4 (saran dan `laporan saran`) dilewati**. Bila keluarannya "Tidak ada yang dilaporkan: tidak ada
+akun Threads aktif dan tidak ada akun Instagram.", sampaikan kalimat itu ke Telegram apa adanya. Langkah 1–5 di bawah
+untuk blok Threads berlaku lagi bila suatu akun aktif di Threads.
+
 1. Ambil data dan susun laporan (semua akun, atau `--akun <nama>` bila pemilik menyebut satu akun):
    ```bash
    {SKILL_DIR}/scripts/jalankan laporan buat
    ```
-   Keluaran berisi satu blok per akun, diawali `=== @handle (akun <nama>, minggu <YYYY-Www>) ===`.
+   Keluaran berisi satu blok per akun Threads aktif, diawali `=== @handle (akun <nama>, minggu <YYYY-Www>) ===`,
+   lalu blok Instagram.
    Isinya sudah dihitung skrip dari Threads API: ringkasan, follower, utas teratas, pola, minggu lalu (angka final), tautan.
    **Jangan mengubah angka apa pun.**
 2. Untuk tiap akun, tulis **3 saran minggu depan** yang konkret dan berdasar pola di blok itu (kategori/waktu/format/visual
@@ -431,16 +504,37 @@ tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai
    ```
 5. Blok yang berisi `⚠️ Laporan … gagal` dikirim apa adanya ke pemilik (mis. token belum punya izin
    `threads_manage_insights`), tanpa saran.
-6. Blok `=== Instagram @handle … ===` (akun yang punya cross-post Instagram, Mode 7): kirim sebagai pesan Telegram
-   tersendiri apa adanya (tanpa baris `===`), **tanpa saran** dan tanpa `laporan saran`.
-7. Balasan akhir cron cukup ringkas: "Laporan mingguan terkirim (2 akun)." Bila diminta lewat WhatsApp
+6. Blok `=== Instagram @handle … ===` (akun yang punya `IG_*` di `.env`, postingan Instagram minggu ini dari
+   Mode 7): kirim sebagai pesan Telegram tersendiri apa adanya (tanpa baris `===`), **tanpa saran** dan tanpa
+   `laporan saran`.
+7. Balasan akhir cron cukup ringkas, sesuai yang dikirim, mis. "Laporan mingguan Instagram @lantip.ai.id terkirim."
+   Bila diminta lewat WhatsApp
    (`threads laporan`), laporannya tetap ke Telegram; di WhatsApp cukup balas "📊 Laporan sudah dikirim ke Telegram."
 
-## Mode 6 — Posting otomatis tanpa usulan (kedua akun; cron "Threads buat <slot>": "Mode 6: akun=…, slot=…")
+## Mode 6 — Posting otomatis tanpa usulan (cron "Threads buat <slot>": "Mode 6: akun=…, slot=…")
 
-Pemilik meminta semua slot terjadwal kedua akun diposting **tanpa usulan dan tanpa persetujuan**. Cron ini berjalan
-60 menit (utas panjang) atau 30 menit (pendek) sebelum jam posting; job posting di jam slotnya (Mode 3) yang
-memposting dan melaporkan tautannya ke Telegram.
+Pemilik meminta semua slot terjadwal diposting **tanpa usulan dan tanpa persetujuan**. Cron ini berjalan
+60 menit (panjang) atau 30 menit (pendek) sebelum jam tayang; job posting di jam tayangnya yang memposting dan
+melaporkan tautannya ke Telegram.
+
+**Slot khusus Instagram** — pesan cron berisi `tayang Instagram HH.MM WIB, igNN; tidak ke Threads` dan
+`antrian rubrik` menampilkan `Tayang: Instagram …, tidak ke Threads` (saat ini semua job Mode 6: `jam08` dan
+`jam16` @lantip.ai.id). Kontennya hanya tayang di Instagram (job Mode 7 `post_instagram --dari
+<slot>` di jam IG), tidak pernah ke Threads. Langkah di bawah tetap berlaku, dengan penyesuaian:
+- **Tulis untuk Instagram.** Jangan menyebut "Threads", "utas", "thread ini", "baca utasnya", "reply di bawah", atau
+  ajakan lain yang khas Threads. Ajakan yang cocok: simpan, bagikan, tulis di kolom komentar.
+- **Caption Instagram = postingan 1** (lalu "👉 Geser untuk baca selengkapnya." untuk carousel, maks. 3 URL
+  `sumber`, dan maks. 5 hashtag dari `tag` + hashtag bawaan akun; maks. 2200 karakter). Postingan lain hanya tampil
+  di slide carousel. Jadi postingan 1 harus hook yang kuat dan utuh dibaca sendiri; untuk rubrik pendek, isinya
+  memang hanya postingan 1.
+- **Tautan di caption Instagram tidak bisa diklik.** Jangan membuat konten yang bergantung pada membuka tautan
+  ("klik link ini", "cek di tautan"); `sumber` tetap diisi dan ikut tercetak sebagai referensi.
+- **Pendek = satu gambar** (saat ini tidak ada rubrik pendek di `JADWAL_IG`; berlaku bila kelak ditambahkan). Gambar rubrik itulah satu-satunya slide (tanpa gambar → satu
+  kartu teks dari postingan 1), jadi pesan utamanya harus terbaca di gambar: judul/kutipan/tips yang jelas, bukan
+  gambar dekoratif. Batas 500 karakter per postingan tetap divalidasi `antrian simpan`.
+- **Panjang (`jam08`, `jam16`) = carousel**: gambar sebagai sampul, lalu satu slide per postingan 2 dst. (tanpa
+  gambar: postingan 1 menjadi sampul teks), lalu slide penutup "Follow @lantip.ai.id" — maks. 10 slide. Tiap
+  postingan sebaiknya utuh sebagai satu slide.
 
 0. **Baca rubrik slot dulu:** `{SKILL_DIR}/scripts/jalankan antrian rubrik --slot <slot>` — isi, format, visual,
    syarat, dan topik slot itu yang sudah dipakai (jangan diulang). Ikuti juga *Aturan rubrik* di bagian Jadwal.
@@ -478,38 +572,62 @@ memposting dan melaporkan tautannya ke Telegram.
               "gambar": "/path/absolut/ke.png", "sumber": ["https://..."]}]}
    JSON
    ```
-5. Balasan akhir cron (terkirim ke Telegram) cukup ringkas, tanpa pesan terpisah: "Konten jam14 @lantip.ai.id siap, tayang 14.00 WIB."
-   Jika gagal membuat konten yang aman, jangan simpan apa pun; balas "Konten jam14 tidak dibuat: <alasan singkat>."
+5. Balasan akhir cron (terkirim ke Telegram) cukup ringkas, tanpa pesan terpisah, dengan jam tayang sebenarnya.
+   Slot khusus Instagram: "Konten jam08 @lantip.ai.id siap, tayang Instagram 10.00 WIB." (jam dari pesan cron atau
+   `antrian rubrik`, bukan jam di nama slot). Slot Threads (bila aktif lagi): "Konten jam14 @lantip.ai.id siap, tayang 14.00 WIB."
+   Jika gagal membuat konten yang aman, jangan simpan apa pun; balas "Konten jam08 tidak dibuat: <alasan singkat>."
+   Job Instagram slot itu lalu berhenti dengan kode 2 ("belum punya konten disetujui").
 
-Pemilik tetap bisa campur tangan sebelum jam posting: `skip 14` / `skip u1230` (lewati), `revisi 14 1: …` (tulis ulang,
-tetap otomatis), `ganti topik 14`, atau `status`.
+Pemilik tetap bisa campur tangan sebelum jam tayang: `skip 08` (lewati `jam08`, Instagram 10.00), `revisi 08 1: …`
+(tulis ulang, tetap otomatis), `ganti topik 08`, atau `status` (menampilkan jam Instagram dan status `ig` tiap slot).
+Setelah Instagram mengklaim/memposting konten itu, ketiganya ditolak (lihat Mode 2).
 
-## Mode 7 — Cross-post Instagram (cron "Threads instagram <ig-slot>": "Mode 7: … post_instagram --dari <slot>")
+## Mode 7 — Posting Instagram (cron "Threads instagram <ig-slot>": "Mode 7: … post_instagram --dari <slot>")
 
-Utas yang **sudah terposting** di Threads dijadikan carousel Instagram (JPEG 1080×1350) di akun Instagram yang
-sama (sekarang hanya @lantip.ai.id: `ig12` ← `jam08` Deep Dive pukul 12.00, `ig19` ← `jam16` Kisah Nyata pukul
-19.00; antrian.JADWAL_IG). Tidak ada konten baru yang dibuat dan tidak ada usulan.
+Konten slot sumber diposting ke Instagram (JPEG 1080×1350) di akun Instagram akun slot itu (sekarang hanya
+@lantip.ai.id; jadwal di tabel bagian Jadwal, `antrian.JADWAL_IG`). Tidak ada konten baru yang dibuat dan tidak ada
+usulan. Ada dua jenis slot, dibedakan otomatis oleh skrip:
+- **Khusus Instagram** (akun slot nonaktif di Threads; saat ini kedua slot): memposting konten yang dibuat Mode 6
+  dan tersimpan **`disetujui`**. Rubrik **panjang** (`jam08`, `jam16`) = **carousel** (sampul gambar, satu
+  slide per postingan, penutup; maks. 10). Rubrik **pendek** (bila kelak dijadwalkan) = **satu gambar** (gambar
+  rubrik, atau satu kartu teks bila tidak ada gambar). Slide dan caption tanpa sebutan Threads.
+- **Cross-post** (hanya untuk akun yang aktif di Threads; saat ini tidak ada): utas harus sudah **`terposting`** di
+  Threads; caption ditambah "Utas lengkapnya juga di Threads @handle."
 
 1. Jalankan persis perintah dari pesan cron, **sekali**:
    ```bash
    {SKILL_DIR}/scripts/jalankan post_instagram --dari <slot>
    ```
-   Skrip membuat slide (gambar Threads sebagai sampul bila ada, satu slide per postingan, slide penutup),
-   caption (postingan 1 + sumber + hashtag), mengunggah, dan memposting.
-2. Laporkan hasilnya singkat (balasan akhir cron → Telegram): tautan Instagram, atau alasan dilewati.
-   - Kode 2 = dilewati (utas Threads belum terposting, sudah/sedang diposting, akun nonaktif): sampaikan alasannya,
-     **jangan** menjalankan ulang dan **jangan** memposting utas Threads-nya.
-   - Status `gagal` (error saat publish): carousel mungkin sudah tayang. **Jangan** dijalankan ulang; minta
+   Skrip mengunci slot (`ig.status = memposting`), membuat slide, caption (postingan 1 + sumber + hashtag),
+   mengunggah, memposting, lalu mencetak tautan Instagram (`ig.status = terposting`).
+2. Laporkan hasilnya singkat (balasan akhir cron → Telegram): "✅ Instagram @lantip.ai.id (jam08, 10.00): <tautan>",
+   atau alasan dilewati.
+   - **Kode 2 = dilewati, bukan error.** Alasannya tercetak, mis.:
+     - "Slot jam08 (<tanggal>) belum punya konten disetujui (status …); Instagram dilewati." — konten tidak dibuat
+       (Mode 6 gagal/menolak), masih `menunggu`, atau di-`skip` pemilik. Laporkan "⚠️ Konten jam08 @lantip.ai.id
+       tidak ada, Instagram 10.00 dilewati." (cukup singkat bila memang di-`skip`).
+     - sudah/sedang diposting ke Instagram (`memposting`/`terposting`, mis. sudah diposting manual atau job ganda):
+       cek `antrian status` dan laporkan tautannya bila ada.
+     - cross-post: "belum terposting di Threads", atau akun nonaktif di Threads.
+     **Jangan** menjalankan ulang, **jangan** membuat konten di sini, dan **jangan** memposting ke Threads.
+   - Gagal sebelum publish (render, imgbb, membuat container): status `ig` dihapus, kode 1; laporkan errornya. Aman
+     dijalankan ulang bila pemilik meminta.
+   - Status `gagal` (error saat/sesudah publish): postingan mungkin sudah tayang. **Jangan** dijalankan ulang; minta
      pemilik mengecek Instagram. Bila belum tayang dan pemilik meminta ulang, jalankan
      `{SKILL_DIR}/scripts/jalankan antrian ig-ulang --slot <slot>` lalu perintah posting sekali lagi.
-3. Pemilik bisa meminta cross-post manual dari WhatsApp (mis. "instagram-kan jam10"): sama, `post_instagram --dari
-   <slot>` untuk slot hari ini yang sudah terposting di Threads (cek dulu dengan `--dry-run` bila ragu). Hasilnya ke
-   Telegram; di WhatsApp cukup "✅ Sudah diposting, tautannya di Telegram."
+   - Token/izin: sarankan `{SKILL_DIR}/scripts/jalankan post_instagram --cek` atau `--refresh-token`.
+3. Pemilik bisa meminta posting Instagram manual dari WhatsApp (mis. "instagram-kan jam08" atau lewat Mode 4): sama,
+   `post_instagram --dari <slot>` **sekali** untuk konten hari ini yang sudah `disetujui` (cross-post: sudah terposting
+   di Threads); cek dulu dengan `--dry-run` bila ragu. Hasilnya ke Telegram; di WhatsApp cukup
+   "✅ Sudah diposting, tautannya di Telegram."
 
 ## Aturan keamanan konten
 
-- Tidak memposting apa pun tanpa persetujuan eksplisit pemilik — kecuali slot terjadwal kedua akun (Mode 6), yang
-  sudah disetujui pemilik secara umum; aturan konten di bawah tetap berlaku penuh.
+- Tidak memposting apa pun tanpa persetujuan eksplisit pemilik — kecuali slot terjadwal (Mode 6 → Mode 7; saat ini
+  dua slot Instagram @lantip.ai.id: `jam08` dan `jam16`), yang sudah disetujui pemilik
+  secara umum; aturan konten di bawah tetap berlaku penuh.
+- Tidak memposting ke Threads untuk akun di `antrian.NONAKTIF` (saat ini kedua akun), dan tidak memposting konten
+  slot khusus Instagram ke Threads.
 - Fakta harus bersumber; jika ragu, tulis sebagai opini atau tanyakan.
 - **Tanpa ayat Al-Qur'an dan hadis** di konten terjadwal kedua akun (permintaan pemilik). Nuansa islami cukup lewat
   petuah sufi/tokoh Islam (rubrik `ujum`). `antrian simpan` menolak penanda dalil.

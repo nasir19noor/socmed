@@ -1,0 +1,3 @@
+# Dependensi uji lokal (tidak dipasang di server): pip install -r tests/requirements-dev.txt
+pytest>=8
+hypothesis>=6

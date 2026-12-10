@@ -1,5 +1,14 @@
 # socmed — notes for Claude
 
+> **Current state: Instagram only.** Threads disabled both accounts permanently, so
+> `antrian.NONAKTIF = {"utama", "bisnis"}` and nothing is posted to Threads. @lantip.ai.id
+> (`bisnis`) publishes two posts per day, created for and posted only to Instagram
+> (`antrian.JADWAL_IG`, see "Instagram" below): 10:00 Deep Dive (`jam08`) and 19:00 Kisah
+> Nyata (`jam16`), both carousels. Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
+> Berita are not published anywhere. Cron = **5 jobs**. After merging a change
+> like this, the owner runs **Actions → Deploy konten-threads → Run workflow** with
+> **reset_cron** ticked once; a push alone never touches cron, so the old jobs would keep running.
+
 Automated Threads content for one personal account, run by an **OpenClaw**
 agent (Claude as the model) that takes the owner's commands over **WhatsApp**
 and sends **every report to Telegram only** (see "Channels" below). The
@@ -32,10 +41,11 @@ skills/konten-threads/          the OpenClaw skill — copied to ~/.openclaw/wor
   scripts/foto.py               find/download free-license real photos (Commons, Openverse)
   scripts/ragam.py              visual style memory (ragam.json) so images don't look alike
   scripts/contoh.py             add / list / remove style examples
-  scripts/post_instagram.py     cross-posts a posted Threads thread to Instagram as a carousel
-  templates/carousel.html       1080×1350 carousel slide (sampul / isi / penutup / gambar)
+  scripts/post_instagram.py     posts to Instagram: one image (short rubric) or a carousel (long rubric)
+  templates/carousel.html       1080×1350 Instagram slide (sampul / isi / penutup / gambar)
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
-cron-setup.sh                   registers the 6 OpenClaw cron jobs (WIB)
+cron-setup.sh                   registers the OpenClaw cron jobs (WIB; currently 5)
+tests/                          pytest + Hypothesis suite (run on a dev machine, not the host)
 AGENTS-tambahan.md              "threads" trigger rule; pasang.sh puts it in ~/.openclaw/workspace/AGENTS.md
 env.example                     variables for ~/.openclaw/.env
 contoh-visual/                  sample renders (reference only, not used at runtime)
@@ -59,8 +69,8 @@ are not touched; `cron-setup.sh` stays a one-time manual step.
 deletes everything in `~/.openclaw/workspace/konten-threads/gambar/`
 (PNGs and `.akun` sidecars), after listing them (mtime, size, name) in the
 log and the run summary. It is deliberately not an OpenClaw cron job.
-23:00 WIB sits between the last post (20:00) and the first "Threads buat"
-(07:00); images are not needed after posting (they are uploaded to imgbb).
+23:00 WIB sits between the last post (Instagram 19:00) and the first
+"Threads buat" (09:00); images are not needed after posting (they are uploaded to imgbb).
 A manual proposal for a later date whose image was rendered earlier loses
 it and must be re-rendered.
 
@@ -73,13 +83,15 @@ re-run after every update.
 
 ## How it works
 
-**Six modes** (SKILL.md):
+**Modes** (SKILL.md; Mode 7 = Instagram, see "Instagram" below):
 1. **Proposals** — only for owner requests ("buatkan konten …") and manual
    slots: research on the account's theme, 2 options, visuals, `antrian
    simpan`, each option to WhatsApp, wait for `OK`. Scheduled slots of both
    accounts have **no proposals** — see mode 6. `bisnis` (@lantip.ai.id,
-   technology; business only as the business side of tech) posts `jam08` …
-   `jam20` every 2 h, **one rubric per slot**; `utama` (@nasir19noor,
+   technology; business only as the business side of tech) has Threads
+   slots `jam08` … `jam20` every 2 h, **one rubric per slot** (on Threads
+   only while it is active; today two of them, `jam08` and `jam16`, feed Instagram, see
+   "Instagram"); `utama` (@nasir19noor,
    personal & general knowledge) posts 5 daily slots `u09` `u1230` `u15`
    `u17` `u1930` plus one weekly slot per day (`usen` Mon 10:30, `usel`
    Tue 10:30, `urab` Wed 10:30, `ukam` Thu 10:20, `ujum` Fri 09:40, `usab`
@@ -88,7 +100,8 @@ re-run after every update.
    `slot_aktif()` hides them from `status` on other days and `simpan`
    refuses them off-day. Schedules, themes and rubrics live in
    `antrian.JADWAL` / `HARI` / `TEMA` / `RUBRIK` (`antrian jadwal` prints
-   them). README's *Jadwal gabungan kedua akun* table mirrors them by hand
+   them). README's *Jadwal Instagram @lantip.ai.id* and *Jadwal Threads
+   gabungan kedua akun* tables mirror `JADWAL_IG` and these by hand
    (post time, day, rubric, format, creation time) — update it in the same
    change as any schedule or rubric edit. `RUBRIK[slot]` holds `nama`, `format` (panjang = 4–7-post
    thread, pendek = one post; `SLOT_PANJANG` is derived from it), `visual`
@@ -111,7 +124,8 @@ re-run after every update.
    slots — Mode 6 reads it first.
 2. **Owner replies** — `OK n`, `revisi n: …`, `ganti topik`, `skip`,
    `status`, `contoh: …`, free requests ("buatkan konten …", "analisa …").
-3. **Posting** — one cron per slot (bisnis every 2 h 08.00–20.00, utama
+3. **Posting** (Threads; no jobs while both accounts are in `NONAKTIF`) —
+   one cron per slot (bisnis every 2 h 08.00–20.00, utama
    per `JADWAL`/`HARI`): `jalankan post_threads --slot <slot>`; posts
    only an approved option (auto slots are approved on save). Before it
    goes live the owner can `skip 14`, `revisi 14 1: …`, `ganti topik 14`
@@ -122,31 +136,52 @@ re-run after every update.
 4. **Manual trigger** — a message starting with `threads` from the owner: a
    one-message wizard (topic, format, image, when), 2 options in slot
    `manualN`, posted immediately or by a one-shot cron (`--at`, UTC).
+   With no Threads account active the agent replies so and offers
+   `post_instagram --dari <slot>` for today's saved content.
 5. **Weekly report** — cron Sunday 21.00 WIB, or `threads laporan [@akun]`:
-   `jalankan laporan buat` prints one block per account; the agent adds 3
-   suggestions, sends one Telegram message per account, and stores the
-   suggestions with `laporan saran`.
+   `jalankan laporan buat` prints one block per Threads-active account; the
+   agent adds 3 suggestions, sends one Telegram message per account, and
+   stores the suggestions with `laporan saran`. Today there is no Threads
+   block, only the Instagram block, so the "simpan saran" step is skipped.
 6. **Auto-post** (accounts in `antrian.OTOMATIS` — both) — cron "Threads
    buat <slot>" 60 min before a long-thread slot and 30 min before a short
    one (`antrian.jam_buat`): read `antrian rubrik`, research,
    write **one** option, render a visual, `antrian simpan` — which, for an
    auto slot, requires exactly one option and stores it already
    `disetujui` (`otomatis: true`; `ganti` keeps it approved). No WhatsApp
-   proposal; "Threads posting <slot>" posts it and sends the link. Stricter
+   proposal; "Threads posting <slot>" posts it and sends the link (for an
+   IG-only slot, "Threads instagram <ig slot>" posts it to Instagram at the
+   IG time, and the content is written for Instagram: no Threads wording, no
+   "utas" call to action). Stricter
    content rules apply (SKILL.md Mode 6), since nobody reviews before it
    goes live.
 
-**Cron** (`cron-setup.sh`): 17 jobs (7 `bisnis` slots × "buat" + "posting", 2 Instagram cross-posts, plus
-the weekly report). `utama` (@nasir19noor) is permanently disabled by Threads and
-listed in `antrian.NONAKTIF`: `cron-tabel` skips its slots, `status` hides them,
-`simpan` and `post_threads` refuse it, `daftar_akun()` (so the weekly report)
-leaves it out, and manual slots without an account default to
-`antrian.AKUN_MANUAL` (`bisnis`). Its JADWAL/RUBRIK entries stay, so
-re-enabling = remove it from `NONAKTIF` + deploy with reset_cron (back to 39 jobs). Slots, times, days and formats come from `python3
+**Cron** (`cron-setup.sh`): **5 jobs** (was 11, before that 17): 2 "Threads buat <source
+slot>" (`jam08` 09:00, `jam16` 18:00), 2 "Threads instagram <ig slot>" (`ig10`
+10:00, `ig19` 19:00), plus the weekly report. Names keep the
+`Threads ` prefix so `reset` removes jobs from every older version.
+`N_JOB = N_SLOT*2 + N_IG_BUAT + N_IG + 1`.
+
+`antrian.NONAKTIF = {"utama", "bisnis"}` means "disabled on Threads" (both
+accounts were disabled permanently by Threads): `cron-tabel` skips their
+slots (it prints nothing now, and `cron-setup.sh` accepts that), `status`
+hides their Threads slots that have no content, `post_threads` exits 2
+("nonaktif di Threads") for any of their slots, saved or not, before any
+API call, `daftar_akun()` leaves them out of the Threads report, and
+`simpan` refuses them unless the slot is IG-only (below). Manual slots
+default to `antrian.AKUN_MANUAL`, which is now `None`, so a manual `simpan`
+exits with "Tidak ada akun Threads aktif". JADWAL/RUBRIK/TEMA/OTOMATIS are
+unchanged, so re-enabling = remove the account from `NONAKTIF` + deploy with
+reset_cron (only `bisnis`: 17 jobs = 7 buat + 7 posting + 2 instagram
+cross-posts + 1; both: 41). Threads slots, times, days and formats come from `python3
 skills/konten-threads/scripts/antrian.py cron-tabel` (one line per slot:
 akun slot menit_buat jam_buat menit_posting jam_posting hari format;
-hari `*` or 0–6), read **before** any reset deletes jobs; the script
-aborts unless every line has 8 fields, and the job count is derived. Changing a
+hari `*` or 0–6) and Instagram slots from `antrian.py cron-ig` (8 columns:
+`akun ig_slot dari menit jam menit_buat jam_buat format`, e.g.
+`bisnis ig10 jam08 0 10 0 9 panjang`; `- -` for the create time when the
+source account is active on Threads, i.e. a cross-post whose create job
+comes from `cron-tabel`). Both are read **before** any reset deletes jobs;
+the script aborts on any non-empty line without 8 fields, and the job count is derived. Changing a
 slot's format moves its "buat" time, so it needs a cron reset. `bash cron-setup.sh reset` removes every job whose
 name starts with `Threads ` (`openclaw cron list --all --json` →
 `openclaw cron remove <id>`; the JSON shape is undocumented, so the parser
@@ -165,7 +200,13 @@ it): `laporan.db` with tables `postingan`, `metrik` (one row per post per
 fetch, latest wins), `follower` (snapshots), `laporan` (summary JSON +
 `saran`); plus `<akun>/<YYYY-Www>.json|.md` and a generated
 `pelajaran.md`. Week = Monday 00.00 WIB to now; last week is re-fetched
-for final numbers. The "Waktu" pattern buckets posts by nearest hour
+for final numbers. The Instagram block is independent of the Threads list:
+`cmd_buat` takes every `antrian.JADWAL` account with IG env (`punya_ig`, or
+`--akun`) and appends `=== Instagram … ===` (this week's posts, single images
+and carousels: reach/likes/comments/saved/shares + followers, live from the
+API, not stored, no suggestions). With no Threads account and no IG account
+it prints "Tidak ada yang dilaporkan…" and exits 0; it exits 1 only when
+Threads accounts exist and all failed. The "Waktu" pattern buckets posts by nearest hour
 (`waktu_bagian`); scheduled slots are on the hour, so slots compare directly. Follower growth
 = now minus the latest snapshot at least 6 days old, so the first report is only a baseline. Category /
 format / visual / slot come from the queue (`media_ids[0]` of posted
@@ -257,36 +298,74 @@ another account `x` uses the same names suffixed `_X`
 `post_threads` reuses it). Each scheduled slot belongs to one account
 (`antrian.AKUN_SLOT`, built from `JADWAL`; the old `THREADS_AKUN_JADWAL`
 is ignored). `antrian simpan` fills it in for scheduled slots and refuses any other;
-manual slots default to `utama`, or `--akun` (`threads @bisnis …`). Each slot
+manual slots default to `antrian.AKUN_MANUAL` (`utama`, else the first active
+account, else `None` = refused), or `--akun` (`threads @bisnis …`). Each slot
 stores its `akun`, and `post_threads --slot` posts to that account, so a
 one-shot cron needs no account argument. `--daftar-akun` lists accounts
 from the env (names and handles only); `--cek` / `--refresh-token` take
 `--akun`. Proposals must name the target handle.
 
-**Instagram cross-post** (`post_instagram.py`, SKILL.md Mode 7):
-`antrian.JADWAL_IG` maps IG slots to a source Threads slot (`ig12` ←
-`jam08` at 12:00, `ig19` ← `jam16` at 19:00); `antrian cron-ig` prints
-`akun ig_slot source minute hour` and `cron-setup.sh` registers
-"Threads instagram <ig_slot>" jobs **only** when `IG_ACCESS_TOKEN[_AKUN]`
-and `IG_USER_ID[_AKUN]` exist in `~/.openclaw/.env` (17 jobs with them, 15
-without). Runs only for a source slot already `terposting`; renders slides
-with Playwright straight to JPEG (Instagram rejects PNG; no Pillow
-dependency): the Threads image as cover if any, one slide per post (post 1
-becomes a text cover when there is no image), a closing "follow" slide,
-max 10. Caption = post 1 + sources + ≤5 hashtags (topic tag +
-`IG_HASHTAG[_AKUN]`), ≤2200 chars. Images go through imgbb
-(`post_threads.unggah_gambar`), then child containers → CAROUSEL container
-→ `media_publish` on `graph.facebook.com/v21.0` — the token comes from
-"API setup with Unified login" (`EAA…`), which `graph.instagram.com`
-rejects. State lives in the source slot under `"ig"`: `antrian.klaim_ig`
+**Instagram** (`post_instagram.py`, SKILL.md Mode 7). `antrian.JADWAL_IG`
+maps IG slots to a source slot and an IG time:
+
+| IG slot | Time (WIB) | Source | Rubric | Shape | Create job |
+|---|---|---|---|---|---|
+| `ig10` | 10:00 | `jam08` | Deep Dive | panjang, carousel | 09:00 |
+| `ig19` | 19:00 | `jam16` | Kisah Nyata | panjang, carousel | 18:00 |
+
+`jam10` (Kisah Fiktif), `jam12` (Fun Fact), `jam14` (Kutipan Tokoh), `jam18`
+(Tips & Trik) and `jam20` (Berita) are not produced or published. Single-image
+support for `pendek` rubrics stays in `post_instagram.py` for future use. An import-time
+check requires every `dari` to be a distinct key of `SLOT`. **Content is
+keyed by the source slot** (`jam08`, `jam16`), so `RUBRIK[slot]`, validation,
+`antrian rubrik` topic memory, the `ig` block and `post_instagram --dari
+<slot>` work unchanged; the IG slot name only lives in `JADWAL_IG`.
+Helpers (functions, so tests can patch `NONAKTIF`/`JADWAL_IG`):
+`ig_dari(slot)` → IG slot or `None`; `slot_ig_saja(slot)` = scheduled slot
+whose account is in `NONAKTIF` and that feeds an IG slot; `jam_tayang(slot)`
+= IG time for IG-only slots, else the Threads time; `jam_buat` subtracts
+60/30 min from `jam_tayang`; `ig_terkunci(s)` = `ig.status` in
+`memposting`/`terposting`/`gagal`. `AKUN_IG` (account of the first
+`JADWAL_IG` source, `bisnis`) is the default `--akun` of `post_instagram`.
+
+Two cases:
+- **IG-only** (source account in `NONAKTIF`, both today): "Threads buat
+  <source>" saves the content as `disetujui` (`bisnis` is in `OTOMATIS`);
+  `antrian rubrik` shows `Tayang: Instagram HH:MM WIB (igNN), tidak ke
+  Threads` so Mode 6 writes for Instagram; `klaim_ig` requires `disetujui`;
+  `post_instagram` exits 2 with "belum punya konten disetujui (status …)"
+  before any API call otherwise. The slot `status` never becomes
+  `terposting` (that means "live on Threads"); Instagram state is only
+  `ig.status`. `status` lists these slots at their IG time
+  (`- jam08 (10:00 WIB, Instagram ig10): …`), `jadwal` prints `bisnis
+  (@lantip.ai.id): Threads NONAKTIF; Instagram:` plus one line per IG slot,
+  and `riwayat` counts `ig.status == terposting` as posted.
+- **Cross-post** (source account active on Threads): unchanged; requires
+  the source slot `terposting`, no create job of its own.
+
+`simpan`, `ganti` and `skip` refuse a slot where `ig_terkunci`. Slides are
+rendered with Playwright straight to JPEG 1080×1350 (Instagram rejects PNG;
+no Pillow dependency). `susun_slide(o, slot, handle, threads_aktif)`:
+`pendek` = exactly one slide (the image, or one text card with `geser=False`);
+`panjang` = image cover if any (else post 1 as text cover), one slide per
+post, a closing "follow" slide, max 10. When Threads is disabled for the
+account the closing slide says "untuk konten teknologi setiap hari." with
+footer label "Instagram", and `caption()` drops "Utas lengkapnya juga di
+Threads": nothing on Instagram mentions Threads. Caption = post 1 (+ "Geser…"
+for carousels) + sources + ≤5 hashtags (topic tag + `IG_HASHTAG[_AKUN]`),
+≤2200 chars. `cron-setup.sh` registers a slot's create and instagram jobs
+**only** when `IG_ACCESS_TOKEN[_AKUN]` and `IG_USER_ID[_AKUN]` exist in
+`~/.openclaw/.env`, otherwise it prints the missing names and skips both
+(5 jobs with them, 1 without). Images go through imgbb
+(`post_threads.unggah_gambar`), then an IMAGE container (single image) or
+child containers → CAROUSEL container → `media_publish` on
+`graph.facebook.com/v21.0` — the token comes from "API setup with Unified
+login" (`EAA…`), which `graph.instagram.com` rejects. `antrian.klaim_ig`
 sets `memposting` under the lock before anything is sent; a failure
-before `media_publish` removes it (retryable), during/after sets `gagal`
-(never retried automatically; `antrian ig-ulang --slot S` clears it).
-Slides are deleted after a successful post (kept on dry-run/failure under
-`konten-threads/instagram/<date>_<slot>/`). `laporan.py buat` appends an
-`=== Instagram … ===` block per account with IG env (this week's
-carousels' reach/likes/comments/saved/shares + followers, live from the
-API, not stored, no suggestions).
+before `media_publish` removes `ig` (retryable, exit 1), during/after sets
+`gagal` with the error (never retried automatically; `antrian ig-ulang
+--slot S` clears it). Slides are deleted after a successful post (kept on
+dry-run/failure under `konten-threads/instagram/<date>_<slot>/`).
 
 ## Conventions and gotchas
 
@@ -339,24 +418,35 @@ API, not stored, no suggestions).
 
 ## Testing
 
+`tests/` holds a pytest + Hypothesis suite (`pip install -r
+tests/requirements-dev.txt`, then `pytest tests`; on Windows `py -m pytest
+tests`). `tests/conftest.py` puts `skills/konten-threads/scripts` on
+`sys.path`, points `KONTEN_DATA_DIR` at a temp folder before importing
+`antrian`, and stubs `post_threads.http`, `post_threads.unggah_gambar`,
+`post_instagram.get`/`post`/`render`, so nothing reaches the network.
+Hypothesis tests use their own `tempfile.TemporaryDirectory()` per example.
+It runs on a dev machine; CI (the deploy workflow) only runs `py_compile`
+and `bash -n`. Add tests there for any behaviour change.
+
 `post_instagram.py --dari <slot> --dry-run` renders the slides and prints the
 caption without uploading (needs Playwright; point `KONTEN_DATA_DIR` at a
-temp queue with a `terposting` slot). To test the publish path offline,
-replace `post_threads.http` and `post_threads.unggah_gambar` with fakes.
+temp queue with a `disetujui` IG-only slot, or a `terposting` cross-post
+slot). On the host after deploy: `jalankan post_instagram --dari jam08
+--dry-run` and `jalankan antrian jadwal`.
 
 `laporan.py` calls the live API; to test it offline, replace
 `post_threads.http` with a fake returning Graph-shaped JSON (see
 `laporan.insight_postingan` / `daftar_postingan`) and point
 `KONTEN_DATA_DIR` and `HOME` at a temp folder.
 
-There is no test suite. Safe checks that touch nothing live:
+Other safe checks that touch nothing live:
 
 ```bash
 cd skills/konten-threads/scripts
-KONTEN_DATA_DIR=/tmp/antrian ./jalankan antrian slot-baru
-KONTEN_DATA_DIR=/tmp/antrian ./jalankan antrian simpan --slot jam12 < opsi.json
-KONTEN_DATA_DIR=/tmp/antrian ./jalankan antrian setujui --slot jam12 --opsi 1
-KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_threads --slot jam12 --dry-run
+KONTEN_DATA_DIR=/tmp/antrian ./jalankan antrian simpan --slot jam08 < opsi.json   # IG-only: saved disetujui
+KONTEN_DATA_DIR=/tmp/antrian ./jalankan antrian status
+KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_instagram --dari jam08 --dry-run
+KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_threads --slot jam08 --dry-run      # exits 2: nonaktif di Threads
 ./jalankan render_visual --kategori lokal --judul "Uji *visual*" --isi "Tes" --out /tmp/uji.png
 ```
 

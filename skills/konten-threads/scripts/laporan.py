@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Laporan mingguan Threads per akun: performa utas, follower, dan pelajaran untuk utas berikutnya.
+"""Laporan mingguan per akun: performa utas Threads, follower, pelajaran untuk utas berikutnya, dan blok Instagram.
 
   jalankan laporan buat [--akun A]          ambil data minggu ini (Senin 00.00 WIB s.d. sekarang) dan
                                             minggu lalu (angka final), simpan, cetak pesan WA per akun
   jalankan laporan saran --akun A --minggu 2026-W47   simpan saran minggu depan (teks dari stdin)
   jalankan laporan ringkas [--akun A]       pelajaran 4 laporan terakhir + tren 8 minggu (dibaca agen
                                             sebelum menyusun usulan)
-  jalankan laporan snapshot [--akun A]      catat jumlah follower saja (titik awal penambahan follower)
+  jalankan laporan snapshot [--akun A]      catat jumlah follower Threads saja (titik awal penambahan follower)
 
-Tanpa --akun: semua akun yang punya token (lihat post_threads --daftar-akun). Akun yang juga punya IG_* di .env
-mendapat blok tambahan `=== Instagram @handle … ===` (carousel minggu ini; tanpa saran, tidak disimpan).
+Bagian Threads: tanpa --akun, semua akun aktif yang punya token (lihat post_threads --daftar-akun); akun di
+antrian.NONAKTIF selalu dilewati (tidak ada panggilan API Threads), juga bila disebut lewat --akun.
+Bagian Instagram (terpisah dari daftar Threads): setiap akun di antrian.JADWAL (atau --akun) yang punya IG_* di
+.env mendapat blok `=== Instagram @handle … ===` (postingan minggu ini; tanpa saran, tidak disimpan). Bila tidak
+ada akun Threads aktif maupun akun Instagram: pesan "Tidak ada yang dilaporkan…", kode keluar 0. Kode keluar 1
+hanya bila ada akun Threads dan semuanya gagal.
 Butuh izin token `threads_manage_insights` (selain threads_basic & threads_content_publish).
 
 Data disimpan di samping folder antrian ($KONTEN_DATA_DIR/../laporan/):
@@ -344,7 +348,19 @@ def ringkasan_json(label, rentang, ini, lalu, follower) -> dict:
 # ---------------------------------------------------------------- perintah
 
 def akun_target(a) -> list:
-    return [a.akun] if a.akun else pt.daftar_akun()
+    """Akun untuk bagian Threads: --akun (kosong bila akun itu NONAKTIF) atau semua akun aktif bertoken."""
+    if a.akun:
+        if a.akun in antrian.NONAKTIF:
+            print(f"Akun {a.akun} nonaktif di Threads (antrian.NONAKTIF): bagian Threads dilewati.")
+            return []
+        return [a.akun]
+    return pt.daftar_akun()
+
+
+def akun_ig_target(a) -> list:
+    """Akun untuk bagian Instagram: --akun atau semua akun antrian.JADWAL, yang punya IG_* di .env."""
+    import post_instagram as ig
+    return [x for x in ([a.akun] if a.akun else antrian.JADWAL) if ig.punya_ig(x)]
 
 
 def snapshot(con, akun: str, waktu: dt.datetime) -> int:
@@ -391,9 +407,11 @@ def buat_satu(con, akun: str, kini: dt.datetime) -> str:
 
 
 def cmd_buat(a):
-    con, kini, gagal, akun = db(), sekarang(), 0, akun_target(a)
-    if not akun:
-        sys.exit("Belum ada akun: isi THREADS_ACCESS_TOKEN di ~/.openclaw/.env")
+    akun, ig_akun = akun_target(a), akun_ig_target(a)
+    if not akun and not ig_akun:
+        print("Tidak ada yang dilaporkan: tidak ada akun Threads aktif dan tidak ada akun Instagram.")
+        return
+    con, kini, gagal = db(), sekarang(), 0
     for nama in akun:
         print(f"=== {pt.handle(nama)} (akun {nama}, minggu {label_minggu(kini)}) ===")
         try:
@@ -403,15 +421,15 @@ def cmd_buat(a):
             gagal += 1
             print(f"⚠️ Laporan {pt.handle(nama)} gagal: {pesan_galat(e)}")
         print()
-    laporan_instagram(akun, kini)
+    laporan_instagram(ig_akun, kini)
     tulis_pelajaran(con)
-    if gagal == len(akun):
+    if akun and gagal == len(akun):
         sys.exit(1)
 
 
 def laporan_instagram(akun: list, kini: dt.datetime) -> None:
-    """Blok Instagram (cross-post carousel) per akun yang punya IG_* di .env: angka minggu ini saja, tanpa
-    saran/penyimpanan. Gagal di sini tidak menggagalkan laporan Threads."""
+    """Blok Instagram per akun yang punya IG_* di .env (tidak bergantung pada daftar akun Threads): angka
+    minggu ini saja, tanpa saran/penyimpanan. Gagal di sini tidak menggagalkan laporan Threads."""
     import post_instagram as ig
     for nama in akun:
         if not ig.punya_ig(nama):
@@ -504,8 +522,12 @@ def cmd_ringkas(a):
 
 
 def cmd_snapshot(a):
+    akun = akun_target(a)
+    if not akun:
+        print("Tidak ada akun Threads aktif bertoken: snapshot follower dilewati.")
+        return
     con, kini = db(), sekarang()
-    for nama in akun_target(a):
+    for nama in akun:
         pt.AKUN = nama
         try:
             print(f"{pt.handle(nama)}: {angka(snapshot(con, nama, kini))} follower")

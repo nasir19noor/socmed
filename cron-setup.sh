@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# Mendaftarkan cron job konten Threads di OpenClaw (zona waktu WIB). Kedua akun posting otomatis
-# tanpa usulan: job "buat" sebelum jam posting membuat & menyimpan konten (Mode 6; 60 menit sebelumnya
-# untuk utas panjang, 30 menit untuk pendek), job "posting" di jam slotnya memposting dan mengirim
-# tautannya ke Telegram (Mode 3).
-#   akun bisnis (@lantip.ai.id): jam08 … jam20 (tiap 2 jam, satu rubrik per slot) -> 7 buat + 7 posting
-#   akun utama (@nasir19noor):   NONAKTIF (antrian.NONAKTIF, akun dinonaktifkan permanen) -> 0
-#   cross-post Instagram (antrian.JADWAL_IG: ig12 <- jam08, ig19 <- jam16)       -> 2
+# Mendaftarkan cron job konten Threads/Instagram di OpenClaw (zona waktu WIB). Semua konten dibuat dan
+# diposting otomatis tanpa usulan: job "buat" sebelum jam tayang membuat & menyimpan konten (Mode 6; 60 menit
+# sebelumnya untuk format panjang, 30 menit untuk pendek), job posting di jam tayangnya memposting dan
+# mengirim tautannya ke Telegram.
+#   Threads: NONAKTIF untuk kedua akun (antrian.NONAKTIF; utama dan bisnis dinonaktifkan permanen
+#            oleh Threads) -> cron-tabel kosong -> 0 job "Threads buat/posting" dari jadwal Threads
+#   Instagram @lantip.ai.id (antrian.JADWAL_IG), hanya ke Instagram, tidak ke Threads:
+#     ig10 10.00 <- jam08 Deep Dive (panjang, carousel; dibuat 09.00)
+#     ig19 19.00 <- jam16 Kisah Nyata (panjang, carousel; dibuat 18.00)
+#     -> 2 job buat (Mode 6) + 2 job instagram (Mode 7)
 #     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.openclaw/.env
+#     (rubrik lain - Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, Berita - tidak dipublikasikan)
 #   laporan mingguan Minggu 21.00                                                 -> 1
-# Total 17 job (2 per slot Threads + 1 per cross-post Instagram + 1). Akun di antrian.NONAKTIF dilewati
-# cron-tabel dan cron-ig. Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel`), satu sumber
-# dengan antrian.JADWAL / RUBRIK / jam_buat.
+# Total 5 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 per slot Instagram + 1).
+# Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel` dan `antrian.py cron-ig`), satu sumber
+# dengan antrian.JADWAL / JADWAL_IG / RUBRIK / jam_buat. Slot Instagram dari akun yang masih aktif di Threads
+# tetap cross-post (tanpa job buat sendiri; jam buat "-" di cron-ig).
 #
 #   bash cron-setup.sh          daftarkan (jangan diulang: job akan dobel)
 #   bash cron-setup.sh reset    hapus SEMUA job yang namanya diawali "Threads ", lalu daftarkan ulang
@@ -34,28 +39,38 @@ TZ_ID="Asia/Jakarta"
 SKRIP="~/.openclaw/workspace/skills/konten-threads/scripts/jalankan"
 
 # Slot, jam, dan format dari antrian.py — dibaca SEBELUM reset menghapus apa pun.
+# cron-tabel boleh kosong (semua akun NONAKTIF di Threads); baris yang ada harus 8 kolom.
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TABEL="$(python3 "$DIR/skills/konten-threads/scripts/antrian.py" cron-tabel)"
-N_SLOT="$(wc -l <<< "$TABEL")"
-if [[ -z "$TABEL" ]] || awk 'NF != 8 { bad = 1 } END { exit !bad }' <<< "$TABEL"; then
-  echo "cron-tabel tidak berisi baris 8 kolom yang sah:" >&2
+N_SLOT="$(grep -c . <<< "$TABEL" || true)"
+if awk 'NF && NF != 8 { bad = 1 } END { exit !bad }' <<< "$TABEL"; then
+  echo "cron-tabel berisi baris yang bukan 8 kolom:" >&2
   echo "$TABEL" >&2
   exit 1
 fi
-# Cross-post Instagram: hanya akun yang IG_*-nya sudah diisi (tanpa token, job hanya akan gagal tiap hari).
+# Instagram: akun ig_slot dari menit jam menit_buat jam_buat format (jam buat "- -" = cross-post dari
+# slot Threads aktif). Hanya akun yang IG_*-nya sudah diisi (tanpa token, job hanya akan gagal tiap hari).
+TABEL_IG_SEMUA="$(python3 "$DIR/skills/konten-threads/scripts/antrian.py" cron-ig)"
+if awk 'NF && NF != 8 { bad = 1 } END { exit !bad }' <<< "$TABEL_IG_SEMUA"; then
+  echo "cron-ig berisi baris yang bukan 8 kolom:" >&2
+  echo "$TABEL_IG_SEMUA" >&2
+  exit 1
+fi
 ada_env() { grep -qE "^$1=.+" "$ENV_FILE" 2>/dev/null; }
 TABEL_IG=""
-while read -r AKUN SLOT DARI MENIT JAM; do
+N_IG_BUAT=0
+while read -r AKUN SLOT DARI MENIT JAM MENIT_BUAT JAM_BUAT FORMAT; do
   [[ -z "${AKUN:-}" ]] && continue
   AKHIRAN=""; [[ "$AKUN" != utama ]] && AKHIRAN="_${AKUN^^}"
   if ada_env "IG_ACCESS_TOKEN$AKHIRAN" && ada_env "IG_USER_ID$AKHIRAN"; then
-    TABEL_IG+="$AKUN $SLOT $DARI $MENIT $JAM"$'\n'
+    TABEL_IG+="$AKUN $SLOT $DARI $MENIT $JAM $MENIT_BUAT $JAM_BUAT $FORMAT"$'\n'
+    if [[ "$JAM_BUAT" != "-" ]]; then N_IG_BUAT=$((N_IG_BUAT + 1)); fi
   else
-    echo "Instagram $SLOT ($AKUN) dilewati: IG_ACCESS_TOKEN$AKHIRAN / IG_USER_ID$AKHIRAN belum diisi di $ENV_FILE"
+    echo "Instagram $SLOT <- $DARI ($AKUN) dilewati (job buat dan instagram): IG_ACCESS_TOKEN$AKHIRAN / IG_USER_ID$AKHIRAN belum diisi di $ENV_FILE"
   fi
-done <<< "$(python3 "$DIR/skills/konten-threads/scripts/antrian.py" cron-ig)"
+done <<< "$TABEL_IG_SEMUA"
 N_IG="$(grep -c . <<< "$TABEL_IG" || true)"
-N_JOB=$((N_SLOT * 2 + N_IG + 1))
+N_JOB=$((N_SLOT * 2 + N_IG_BUAT + N_IG + 1))
 
 # ID semua job yang namanya diawali "Threads ". Format JSON `cron list` tidak didokumentasikan, jadi
 # diterima larik langsung atau objek berisi larik (jobs/items/data/automations); teks lain sebelum
@@ -98,9 +113,10 @@ fi
 
 openclaw config set cron.enabled true
 
-# Per slot: "buat" (Mode 6, rubrik dibaca agen lewat `antrian rubrik`) lalu "posting" (Mode 3).
+# Per slot Threads aktif: "buat" (Mode 6, rubrik dibaca agen lewat `antrian rubrik`) lalu "posting" (Mode 3).
 # Hari "*" = setiap hari; angka = slot mingguan (0 = Minggu … 6 = Sabtu).
 while read -r AKUN SLOT MENIT JAM_BUAT MENIT_POST JAM HARI FORMAT; do
+  [[ -z "${AKUN:-}" ]] && continue
   openclaw cron add --name "Threads buat $SLOT" --cron "$MENIT $JAM_BUAT * * $HARI" --tz "$TZ_ID" \
     --session isolated \
     --message "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$SLOT ($FORMAT, posting $(printf %02d.%02d "$JAM" "$MENIT_POST") WIB). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $SLOT . Tanpa usulan ke WhatsApp." \
@@ -111,9 +127,17 @@ while read -r AKUN SLOT MENIT JAM_BUAT MENIT_POST JAM HARI FORMAT; do
     --announce --channel telegram --to "$TELEGRAM"
 done <<< "$TABEL"
 
-# Per cross-post Instagram: carousel dari utas slot sumber yang sudah terposting (Mode 7).
-while read -r AKUN SLOT DARI MENIT JAM; do
+# Per slot Instagram: "buat" untuk slot khusus Instagram (akun NONAKTIF di Threads; konten disimpan dengan
+# nama slot sumbernya), lalu "instagram" (Mode 7) di jam tayang Instagram. Cross-post (jam buat "-")
+# hanya mendapat job instagram: kontennya dari utas slot sumber yang sudah terposting di Threads.
+while read -r AKUN SLOT DARI MENIT JAM MENIT_BUAT JAM_BUAT FORMAT; do
   [[ -z "${AKUN:-}" ]] && continue
+  if [[ "$JAM_BUAT" != "-" ]]; then
+    openclaw cron add --name "Threads buat $DARI" --cron "$MENIT_BUAT $JAM_BUAT * * *" --tz "$TZ_ID" \
+      --session isolated \
+      --message "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$DARI ($FORMAT, tayang Instagram $(printf %02d.%02d "$JAM" "$MENIT") WIB, $SLOT; tidak ke Threads). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $DARI . Tanpa usulan ke WhatsApp." \
+      --announce --channel telegram --to "$TELEGRAM"
+  fi
   openclaw cron add --name "Threads instagram $SLOT" --cron "$MENIT $JAM * * *" --tz "$TZ_ID" \
     --session isolated --light-context \
     --message "Jalankan skill konten-threads Mode 7: $SKRIP post_instagram --dari $DARI . Laporkan hasilnya singkat (tautan Instagram, atau alasan tidak diposting)." \
@@ -123,8 +147,9 @@ done <<< "$TABEL_IG"
 # ---- Laporan mingguan (Minggu 21.00 WIB, setelah posting terakhir) ----
 openclaw cron add --name "Threads laporan mingguan" --cron "0 21 * * 0" --tz "$TZ_ID" \
   --session isolated \
-  --message "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun, satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya." \
+  --message "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun (Threads aktif dan Instagram), satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya bila ada bagian Threads." \
   --announce --channel telegram --to "$TELEGRAM"
 
 openclaw cron list
-echo "Selesai: $N_JOB job Threads. Uji: openclaw cron run <id \"Threads buat jam10\">, lalu jalankan antrian status."
+UJI="$( (awk 'NF { print $2; exit }' <<< "$TABEL"; awk 'NF && $7 != "-" { print $3; exit }' <<< "$TABEL_IG") | head -1)"
+echo "Selesai: $N_JOB job Threads. Uji: openclaw cron run <id \"Threads buat ${UJI:-jam08}\">, lalu jalankan antrian status."

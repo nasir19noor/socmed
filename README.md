@@ -1,24 +1,25 @@
 # Konten Threads Otomatis — OpenClaw + Claude
 
+> ⚠️ **Setelah merge perubahan "Instagram saja" ke `main`, lakukan sekali:** GitHub → **Actions → Deploy
+> konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Push biasa tidak menyentuh cron, jadi tanpa
+> langkah ini server masih menjalankan 17 job lama (termasuk "Threads posting" untuk @lantip.ai.id yang sudah
+> dinonaktifkan Threads). Setelah reset ada **5 job** (2 buat + 2 instagram + 1 laporan mingguan). Cek di server:
+> `jalankan antrian jadwal`, `jalankan post_instagram --dari jam08 --dry-run`, dan `openclaw cron list`.
+
 Alur:
 
 ```
-Kedua akun posting OTOMATIS, tanpa usulan:
-@lantip.ai.id (bisnis) — tema teknologi (bisnis hanya sebagai sisi bisnis teknologi), satu rubrik per slot
-  08.00 Deep Dive · 10.00 Kisah Fiktif · 12.00 Fun Fact · 14.00 Kutipan Tokoh
-  16.00 Kisah Nyata · 18.00 Tips & Trik · 20.00 Berita
-@nasir19noor (utama) — personal & pengetahuan, 5 rubrik harian + 1 rubrik mingguan
-  09.00 Berita & Dampak · 12.30 Kisah Tokoh · 15.00 Kutipan Lucu · 17.00 Fun Fact · 19.30 Penjelasan Teknologi
-  Sen 10.30 Pepatah Jawa · Sel 10.30 Tips & Trik · Rab 10.30 Kuliner · Kam 10.20 Polling
-  Jum 09.40 Petuah Islami · Sab 09.23 Fun Fact Wisata · Min 09.47 Psikologi & Parenting
+Threads NONAKTIF untuk kedua akun (antrian.NONAKTIF; @nasir19noor dan @lantip.ai.id dinonaktifkan
+permanen oleh Threads). Konten tetap dibuat OTOMATIS, tanpa usulan, tetapi hanya untuk Instagram @lantip.ai.id:
+  10.00 Deep Dive (carousel) · 19.00 Kisah Nyata (carousel)
+  (Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, dan Berita tidak dipublikasikan di mana pun)
 
-60/30 mnt sebelum slot cron "buat"    → baca rubrik → riset → 1 konten + visual → langsung disetujui (tanpa WA)
-jam slot               cron "posting" → diposting ke akun slotnya → tautan ke Telegram
-Sebelum tayang Anda bisa "skip 14" / "revisi u1230 1: ..." / "ganti topik 16" (dari nomor pemilik)
-Minggu 21.00 WIB       cron "laporan" → laporan mingguan per akun (engagement, reply, follower, saran) → Telegram
-                                      → disimpan sebagai acuan konten berikutnya
-Kapan saja: kirim "threads" dari nomor pemilik → bot bertanya topik, format, gambar, waktu → usulan → OK → posting
-          atau chat bebas: "buatkan konten tema X" / "analisa tren buku minggu ini"
+60 mnt sebelum jam IG     cron "buat"      → baca rubrik → riset → 1 konten + visual → langsung disetujui (tanpa WA)
+jam Instagram             cron "instagram" → diposting ke Instagram @lantip.ai.id → tautan ke Telegram
+Sebelum tayang Anda bisa "skip 08" / "revisi 08 1: ..." / "ganti topik 16" (dari nomor pemilik)
+Minggu 21.00 WIB          cron "laporan"   → laporan mingguan Instagram (follower, reach, suka, komentar) → Telegram
+Trigger manual "threads" saat ini tidak bisa memposting ke Threads (tidak ada akun Threads aktif); bot
+menawarkan Instagram untuk konten hari ini. Chat bebas ("analisa tren buku minggu ini") tetap bisa.
 ```
 
 **Bot** = nomor WhatsApp OpenClaw. **Pemilik** = satu-satunya nomor yang boleh menyetujui dan memicu konten.
@@ -45,10 +46,10 @@ skills/konten-threads/
   scripts/antrian.py        antrian konten per slot, jadwal & tema tiap akun
   scripts/post_threads.py   posting ke Threads API (utas berantai + gambar)
   scripts/laporan.py        laporan mingguan dari Threads Insights → SQLite + JSON/MD + pesan Telegram
-  scripts/post_instagram.py cross-post utas Threads → carousel Instagram (lihat "Instagram")
-  templates/carousel.html   slide carousel Instagram 1080×1350
+  scripts/post_instagram.py posting ke Instagram: 1 gambar (rubrik pendek) atau carousel (panjang) (lihat "Instagram")
+  templates/carousel.html   slide Instagram 1080×1350
 pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.openclaw/.env
-cron-setup.sh               mendaftarkan 17 cron job (bisnis 7+7, Instagram 2, 1 laporan); `reset` = hapus job Threads lalu daftarkan ulang
+cron-setup.sh               mendaftarkan 5 cron job (2 buat + 2 instagram @lantip.ai.id, 1 laporan); `reset` = hapus job Threads lalu daftarkan ulang
 .github/workflows/deploy.yml  deploy otomatis ke server OpenClaw (self-hosted runner)
 .github/workflows/hapus-gambar.yml  hapus semua gambar di server setiap hari 23.00 WIB
 AGENTS-tambahan.md          aturan pemicu kata "threads" (tempel ke AGENTS.md)
@@ -140,17 +141,22 @@ openclaw gateway restart
 ### 7. Uji coba
 ```bash
 openclaw cron list
-openclaw cron run <id "Threads buat jam12">     # konten jam12 dibuat & disetujui, tanpa pesan WA
+openclaw cron run <id "Threads buat jam08">     # konten jam08 dibuat & disetujui, tanpa pesan WA
 ~/.openclaw/workspace/skills/konten-threads/scripts/jalankan antrian status
 ```
-Uji posting tanpa benar-benar memposting:
+Uji posting Instagram tanpa benar-benar memposting (perlu konten `jam08` yang sudah disetujui):
 ```bash
-~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_threads --slot jam12 --dry-run
+~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_instagram --dari jam08 --dry-run
 ```
+(`post_threads --slot jam08` kini selalu keluar dengan kode 2, "nonaktif di Threads".)
 
 ## Perintah via WhatsApp (dari nomor pemilik)
 
 ### Trigger manual
+> **Saat ini tidak ada akun Threads aktif**, jadi slot manual tidak bisa disimpan (`antrian simpan` menolak dengan
+> "Tidak ada akun Threads aktif"). Bot membalas begitu dan menawarkan posting ke Instagram untuk konten hari ini
+> (`jalankan post_instagram --dari <slot>`). Alur di bawah berlaku lagi bila salah satu akun diaktifkan kembali.
+
 Kirim **`threads`** ke nomor bot. Bot akan bertanya dalam satu pesan:
 1. Topik: tren hari ini, teknologi, bisnis, parenting, kuliner, lokal Purwokerto, atau tema sendiri
 2. Format: pendek atau panjang (utas)
@@ -173,35 +179,57 @@ Bot lalu mengirim 2 opsi. Balas `OK 1` untuk menyetujui, dan konten akan diposti
 
 | Ketik | Hasil |
 |---|---|
-| `skip 10` / `skip u1930` | slot itu dilewati hari ini (sebelum jam posting) |
-| `revisi 14 1: lebih santai` / `revisi u1230 1: …` | konten otomatis slot itu ditulis ulang sebelum tayang |
-| `ganti topik 16` | konten slot 16.00 dibuat ulang dengan topik lain |
-| `OK 1` / `OK 2` | hanya untuk usulan manual (`threads …` atau "buatkan konten") |
-| `status` | ringkasan hari ini, semua slot kedua akun (`[bisnis]` / `[utama]`) |
+| `skip 08` | slot itu dilewati hari ini (sebelum diposting ke Instagram) |
+| `revisi 08 1: lebih santai` | konten otomatis slot itu ditulis ulang sebelum tayang |
+| `ganti topik 16` | konten slot `jam16` dibuat ulang dengan topik lain |
+| `OK 1` / `OK 2` | hanya untuk usulan manual (`threads …` atau "buatkan konten"; saat ini tidak ada akun Threads aktif) |
+| `status` | ringkasan hari ini: slot Instagram dengan jam IG dan status Instagram-nya |
 | `contoh: <teks postingan Anda>` | disimpan sebagai acuan gaya bahasa |
 | `daftar contoh` / `hapus contoh 3` | kelola contoh gaya |
 | `buatkan konten tema parenting gen alpha` | usulan manual bertema (2 opsi, perlu `OK`) |
 | `analisa tren teknologi minggu ini` | ringkasan + ide konten |
-| `threads laporan` / `threads laporan @bisnis` | laporan mingguan sekarang (semua akun / satu akun) |
+| `threads laporan` / `threads laporan @bisnis` | laporan mingguan sekarang (saat ini Instagram saja) |
 
-## Tema & jadwal per akun (keduanya otomatis; rubrik @lantip.ai.id sejak skill 1.15.0)
+Kode slot memakai **slot sumber**, bukan jam Instagram: `08` = `jam08` (Deep Dive, tayang IG 10.00), `16` = `jam16`
+(Kisah Nyata, IG 19.00). `ig10`/"yang jam 10" = `jam08`, `ig19` = `jam16`. Slot lain tidak berisi konten. Setelah konten
+sedang/sudah diposting ke Instagram (atau gagal di sana), `skip`, `revisi`/`ganti`, dan `simpan` ditolak.
 
-| Akun | Tema | Posting | Konten dibuat |
+## Tema & jadwal per akun (otomatis; rubrik @lantip.ai.id sejak skill 1.15.0)
+
+| Akun | Tema | Threads | Instagram |
 |---|---|---|---|
-| @lantip.ai.id (`bisnis`) | teknologi (AI, cloud, DevOps, keamanan, software); bisnis hanya sebagai sisi bisnis teknologi | 7×, satu rubrik per slot (tabel di bawah) | 60 menit sebelum utas panjang, 30 menit sebelum pendek |
-| @nasir19noor (`utama`) — **nonaktif** | personal & pengetahuan (rubrik di bawah) | tidak diposting (lihat catatan di bawah); dulu 6×: 5 slot harian + 1 slot mingguan | 60 menit sebelum utas panjang, 30 menit sebelum pendek |
+| @lantip.ai.id (`bisnis`) | teknologi (AI, cloud, DevOps, keamanan, software); bisnis hanya sebagai sisi bisnis teknologi | **nonaktif** (dinonaktifkan permanen oleh Threads) | 2× sehari (10.00 Deep Dive, 19.00 Kisah Nyata), konten khusus Instagram (tabel *Jadwal Instagram*) |
+| @nasir19noor (`utama`) | personal & pengetahuan (rubrik di bawah) | **nonaktif** (dinonaktifkan permanen oleh Threads); dulu 6×: 5 slot harian + 1 slot mingguan | tidak ada |
 
-> **@nasir19noor nonaktif.** Akun ini dinonaktifkan permanen oleh Threads, jadi `utama` ada di `antrian.NONAKTIF`:
-> slotnya tidak didaftarkan ke cron, tidak tampil di `status`, dan `simpan`/`post_threads` menolaknya. Trigger manual
-> tanpa `@akun` kini ke `bisnis` (`antrian.AKUN_MANUAL`). Jadwal & rubrik di bawah tetap disimpan; untuk mengaktifkan
-> lagi, hapus `utama` dari `NONAKTIF` lalu jalankan deploy dengan **reset_cron**.
+> **Threads nonaktif untuk kedua akun.** `antrian.NONAKTIF = {"utama", "bisnis"}`: tidak ada job "Threads posting",
+> `post_threads` menolak semua slot terjadwal (kode 2, "nonaktif di Threads"), slot Threads tanpa konten tidak tampil
+> di `status`, dan slot manual tidak bisa disimpan (`antrian.AKUN_MANUAL` = `None`). Slot sumber Instagram
+> @lantip.ai.id tetap dibuat dan disimpan `disetujui`, tetapi hanya diposting ke Instagram. Jadwal & rubrik Threads
+> di bawah tetap disimpan di `antrian.py`. **Mengaktifkan lagi:** hapus akunnya dari `NONAKTIF`, merge, lalu
+> **Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**. Untuk `bisnis`, slot sumber JADWAL_IG-nya
+> kembali menjadi cross-post (Instagram memposting ulang utas yang sudah terposting di Threads).
 
-### Jadwal gabungan kedua akun (WIB, urut jam)
+### Jadwal Instagram @lantip.ai.id (WIB, yang berjalan saat ini)
 
-Saat ini hanya kolom @lantip.ai.id yang berjalan: **7 posting** sehari. (Bila `utama` aktif: + 6 posting @nasir19noor
-= 13.)
+`antrian.JADWAL_IG`. Dua rubrik @lantip.ai.id dibuat setiap hari khusus untuk Instagram, di jam Instagram.
+Konten disimpan dengan nama **slot sumbernya** (`jam08`, `jam16`), jadi rubrik, validasi, riwayat topik, dan
+perintah WA tetap memakai nama itu. Kisah Fiktif (`jam10`), Fun Fact (`jam12`), Kutipan Tokoh (`jam14`), Tips & Trik
+(`jam18`), dan Berita (`jam20`) tidak dibuat dan tidak dipublikasikan.
+
+| Slot IG | Jam IG | Slot sumber | Rubrik | Bentuk di Instagram | Konten dibuat |
+|---|---|---|---|---|---|
+| `ig10` | 10.00 | `jam08` | Deep Dive | carousel (panjang) | 09.00 |
+| `ig19` | 19.00 | `jam16` | Kisah Nyata | carousel (panjang) | 18.00 |
+
+Jam pembuatan = jam IG dikurangi 60 menit (panjang) atau 30 menit (pendek), dari `antrian.jam_buat`. Cek di server
+dengan `jalankan antrian jadwal`. Mengubah `JADWAL_IG` perlu reset cron.
+
+### Jadwal Threads gabungan kedua akun (WIB, urut jam) — tidak berjalan
+
+Tidak ada kolom yang berjalan saat ini (kedua akun ada di `NONAKTIF`); tabel ini untuk acuan bila akun diaktifkan
+lagi. Saat itu: 7 posting @lantip.ai.id + 6 posting @nasir19noor = 13 sehari.
 Format: **utas** = utas panjang 4–7 postingan (@nasir19noor: boleh jadi pendek bila bahannya sedikit), **pendek** =
-1 postingan. Jam di kurung = jam konten dibuat (cron "Threads buat").
+1 postingan. Jam di kurung = jam konten dibuat (cron "Threads buat") bila slotnya aktif di Threads.
 
 | Jam posting | Hari | @lantip.ai.id (`bisnis`) | @nasir19noor (`utama`) |
 |---|---|---|---|
@@ -272,11 +300,12 @@ Rubrik Polling dikirim sebagai polling Threads (`poll_attachment`, field `pollin
 bisa disimpan dan tampil di `status` pada harinya. Kode slot untuk perintah WA memakai nama slotnya (`skip u1230`,
 `revisi ujum 1: …`).
 
-**Tanpa usulan.** Untuk tiap slot ada dua cron job: **"Threads buat <slot>"** 60 menit (utas panjang) atau 30 menit
-(pendek) sebelum jam posting membuat satu konten sesuai tema akun dan rubrik slotnya (riset, tulisan, gambar) dan menyimpannya sebagai sudah disetujui, tanpa pesan WA;
-**"Threads posting <slot>"** di jam slotnya memposting dan mengirim tautannya ke Telegram, jadi Anda bisa memeriksa dan
-menghapusnya di aplikasi Threads bila perlu. Sebelum tayang Anda masih bisa `skip 14`, `revisi 14 1: …`,
-`ganti topik 14`, atau `status` (`u1230`, `ujum`, dst. untuk @nasir19noor). Karena tidak diperiksa dulu, konten otomatis
+**Tanpa usulan.** Untuk tiap slot Instagram ada dua cron job: **"Threads buat <slot sumber>"** 60 menit (panjang) atau
+30 menit (pendek) sebelum jam Instagram membuat satu konten sesuai tema akun dan rubrik slotnya (riset, tulisan,
+gambar) dan menyimpannya sebagai sudah disetujui, tanpa pesan WA; **"Threads instagram <slot IG>"** di jam Instagram
+memposting dan mengirim tautannya ke Telegram, jadi Anda bisa memeriksa dan menghapusnya di aplikasi Instagram bila
+perlu. (Bila akun aktif di Threads, job keduanya adalah **"Threads posting <slot>"** di jam Threads.) Sebelum tayang
+Anda masih bisa `skip 14`, `revisi 14 1: …`, `ganti topik 14`, atau `status`. Karena tidak diperiksa dulu, konten otomatis
 menghindari topik sensitif (duka, politik, SARA, kesehatan berisiko, isu hukum, saran investasi) dan memilih topik
 evergreen bila kabar terbaru belum pasti. Konten juga **tidak mengarang pengalaman pribadi** (mis. "sore ini saya
 beli mendoan…", "anak saya tadi…"); sudutnya fakta, tips, opini, atau pertanyaan ke pembaca. Cerita pribadi hanya
@@ -284,15 +313,29 @@ dipakai bila Anda sendiri yang menceritakannya. Satu-satunya fiksi: rubrik Kisah
 selalu diakui fiktif, memakai orang ketiga dengan nama karangan, dan tidak menyebut orang/perusahaan nyata.
 
 Jadwal, tema, dan rubrik ada di `antrian.py` (`JADWAL`, `HARI`, `TEMA`, `RUBRIK`, `OTOMATIS`, `jam_buat`; cek dengan
-`jalankan antrian jadwal`); `cron-setup.sh` membacanya lewat `antrian.py cron-tabel`. Slot akun utama: harian `u09`,
+`jalankan antrian jadwal`); jadwal Instagram di `JADWAL_IG`. `cron-setup.sh` membacanya lewat `antrian.py cron-tabel`
+(slot Threads aktif; saat ini kosong) dan `antrian.py cron-ig` (8 kolom: `akun slot_ig slot_sumber menit jam
+menit_buat jam_buat format`, mis. `bisnis ig10 jam08 0 10 0 9 panjang`; `- -` = cross-post tanpa job buat). Slot akun utama: harian `u09`,
 `u1230`, `u15`, `u17`, `u1930`; mingguan `usen`, `usel`, `urab`, `ukam`, `ujum`, `usab`, `umin`.
 `THREADS_AKUN_JADWAL` di `.env` tidak dipakai lagi (boleh dihapus).
 
 ### Hapus semua cron job Threads dan daftarkan ulang
 
 Dipakai saat pindah versi, atau bila daftar job di server tidak lagi cocok dengan repo (mis. job buatan tangan).
-Job yang namanya diawali **"Threads "** dihapus semua, lalu 17 job didaftarkan ulang: bisnis 7 buat + 7 posting, Instagram 2 (bila IG_* terisi),
-laporan mingguan 1 (utama nonaktif; bila aktif lagi + 12 buat + 12 posting = 39). Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
+Job yang namanya diawali **"Threads "** dihapus semua (termasuk job dari versi lama, mis. "Threads posting jam08"),
+lalu **5 job** didaftarkan ulang:
+
+| Job | Jumlah | Jam (WIB) |
+|---|---|---|
+| `Threads buat jam08` / `jam16` | 2 | 09.00 / 18.00 |
+| `Threads instagram ig10` / `ig19` | 2 | 10.00 / 19.00 |
+| `Threads laporan mingguan` | 1 | Minggu 21.00 |
+
+Nama job tetap diawali "Threads " agar `reset` bisa menghapusnya. Job buat dan instagram sebuah slot hanya didaftarkan
+bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `~/.openclaw/.env`; bila tidak, keduanya dilewati dan
+nama variabel yang kurang dicetak (tanpa IG: 1 job). Sebelumnya 11 job (5 buat + 5 instagram + 1), dan sebelum itu
+17 job (bisnis 7 buat + 7 posting, Instagram 2, laporan 1). Bila akun diaktifkan lagi di Threads: hanya `bisnis` =
+17 job (7 buat + 7 posting + 2 instagram cross-post + 1), kedua akun = 41. Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
   dipasang dulu, kemudian cron di-reset; ringkasannya tampil di halaman run.
@@ -302,6 +345,13 @@ Cek hasilnya dengan `openclaw cron list`. `bash cron-setup.sh` tanpa `reset` han
 di server yang sudah punya job Threads (job akan dobel).
 
 ## Laporan mingguan
+
+> **Saat ini hanya Instagram.** Kedua akun nonaktif di Threads, jadi `laporan buat` tidak memanggil API Threads dan
+> hanya mencetak blok `=== Instagram @lantip.ai.id … ===` (lihat *Instagram*); tidak ada saran yang disimpan. Akun
+> Instagram dipilih dari akun di `antrian.JADWAL` yang punya `IG_*` di `.env` (atau `--akun`), terpisah dari daftar
+> akun Threads. Bila tidak ada akun Threads aktif maupun akun Instagram, keluar dengan pesan "Tidak ada yang
+> dilaporkan…" dan kode 0. Kode 1 hanya bila ada akun Threads dan semuanya gagal. Bagian Threads di bawah berlaku
+> lagi bila akun diaktifkan kembali.
 
 Setiap **Minggu 21.00 WIB** bot mengirim **satu pesan Telegram per akun** (@nasir19noor = `utama`,
 @lantip.ai.id = `bisnis`): jumlah utas, views, interaksi dan rasionya, **penambahan follower**, utas dengan
@@ -322,23 +372,33 @@ per jam posting (dibulatkan ke jam terdekat), jadi terlihat slot mana yang palin
 - **Job laporan belum ada di server?** Jalankan reset cron (lihat *Hapus semua cron job Threads dan daftarkan
   ulang*); job laporan ikut didaftarkan.
 
-## Instagram (cross-post carousel @lantip.ai.id)
+## Instagram @lantip.ai.id (satu-satunya kanal yang berjalan)
 
-Dua utas @lantip.ai.id yang sudah terposting di Threads diposting ulang ke Instagram sebagai **carousel**,
-otomatis tanpa persetujuan:
+Karena @lantip.ai.id dinonaktifkan Threads, Instagram kini kanal mandiri: dua rubrik dibuat setiap hari khusus untuk
+Instagram dan diposting otomatis tanpa persetujuan, di jam Instagram (tabel *Jadwal Instagram @lantip.ai.id* di
+atas: `ig10` 10.00 ← `jam08` Deep Dive, `ig19` 19.00 ← `jam16` Kisah Nyata, keduanya carousel). Rubrik lain tidak
+dipublikasikan.
 
-| Jam Instagram | Slot IG | Dari slot Threads |
-|---|---|---|
-| 12.00 WIB | `ig12` | `jam08` Deep Dive |
-| 19.00 WIB | `ig19` | `jam16` Kisah Nyata |
-
-- **Slide (JPEG 1080×1350, maks 10):** gambar postingan Threads sebagai sampul (bila ada; bila tidak, postingan 1
-  jadi sampul teks), satu slide per postingan utas, slide penutup "Follow @lantip.ai.id".
-- **Caption:** postingan 1 + "geser" + sumber + "utas lengkap di Threads" + 3–5 hashtag (tag topik Threads +
-  `IG_HASHTAG_BISNIS`, default `#teknologi #techindonesia #lantipai`). Tautan di caption Instagram tidak bisa diklik.
-- **Dilewati** bila utas Threads-nya belum terposting (mis. slot dilewati atau gagal). Tidak ada posting ganda:
-  statusnya dicatat di slot sumber (`antrian status` menampilkan `| Instagram terposting → <tautan>`).
-- Jadwal diubah di `antrian.JADWAL_IG`, lalu reset cron.
+- **Slot khusus Instagram** (slot sumber milik akun di `NONAKTIF`): job "Threads buat <slot sumber>" menyimpan konten
+  `disetujui` (`antrian rubrik` menampilkan `Tayang: Instagram 10:00 WIB (ig10), tidak ke Threads`), lalu
+  `post_instagram --dari <slot sumber>` memposting konten yang disetujui itu. Status slot tidak pernah menjadi
+  `terposting` (artinya "tayang di Threads"); status Instagram ada di `ig.status`: kosong → `memposting` →
+  `terposting` atau `gagal`.
+- **Cross-post** (bila akun sumber aktif lagi di Threads): seperti dulu, hanya utas yang sudah `terposting` di Threads
+  yang diposting ulang, dan slot itu tidak punya job buat sendiri.
+- **Bentuk (JPEG 1080×1350):** rubrik **pendek** (saat ini tidak dijadwalkan; dukungannya tetap ada untuk nanti) =
+  **tepat 1 gambar**: gambar rubrik, atau satu kartu teks bila tidak ada gambar; teks lengkapnya di caption. Rubrik
+  **panjang** (Deep Dive, Kisah Nyata) = **carousel** maks 10 slide: gambar sebagai sampul (bila tidak ada, postingan 1 jadi sampul teks),
+  satu slide per postingan, slide penutup "Follow @lantip.ai.id untuk konten teknologi setiap hari." (label
+  "Instagram"; selama akun aktif di Threads: "untuk utas teknologi…", label "Threads · Instagram").
+- **Caption** (maks 2200 karakter): postingan 1 + "Geser untuk baca selengkapnya" (carousel saja) + sumber + 3–5
+  hashtag (tag topik + `IG_HASHTAG_BISNIS`, default `#teknologi #techindonesia #lantipai`). Ajakan "Utas lengkapnya
+  juga di Threads" hanya ditulis bila akunnya aktif di Threads. Tautan di caption Instagram tidak bisa diklik.
+- **Dilewati** (kode 2, tanpa panggilan API) bila slot khusus Instagram belum punya konten `disetujui` (belum dibuat,
+  `menunggu`, atau `dilewati`), lalu diumumkan ke Telegram. **Tidak ada posting ganda:** `antrian.klaim_ig` mengunci
+  `ig.status = memposting` sebelum apa pun dikirim; job kedua keluar dengan kode 2. `antrian status` menampilkan
+  mis. `- jam08 (10:00 WIB, Instagram ig10): [bisnis] disetujui (…) | Instagram terposting → <tautan>`.
+- Jadwal diubah di `antrian.JADWAL_IG` (tiap slot sumber hanya untuk satu slot IG), lalu reset cron.
 
 **Persiapan (sekali):**
 1. Akun Instagram **Professional** (Business/Creator), publik.
@@ -348,19 +408,22 @@ otomatis tanpa persetujuan:
 3. Isi `~/.openclaw/.env`: `IG_USER_ID_BISNIS` (angka di bawah nama akun, mis. 17841…) dan `IG_ACCESS_TOKEN_BISNIS`.
 4. Cek: `~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_instagram --cek --akun bisnis`
    (akun, kuota 100 posting/24 jam, masa berlaku token, izin).
-5. Uji tanpa posting: `jalankan post_instagram --dari jam08 --dry-run` (slide di
-   `~/.openclaw/workspace/konten-threads/instagram/<tanggal>_jam08/`).
-6. Reset cron (*Hapus semua cron job Threads dan daftarkan ulang*): job `Threads instagram ig12/ig19` hanya
-   didaftarkan bila kedua variabel IG di atas sudah terisi (17 job; tanpa IG 15 job).
+5. Uji tanpa posting: `jalankan post_instagram --dari jam08 --dry-run` (perlu konten `jam08` hari ini yang
+   `disetujui`; slide di `~/.openclaw/workspace/konten-threads/instagram/<tanggal>_jam08/`). `--akun` bawaannya
+   `antrian.AKUN_IG` (`bisnis`).
+6. Reset cron (**Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**): job "Threads buat" dan
+   "Threads instagram" tiap slot hanya didaftarkan bila kedua variabel IG di atas sudah terisi (5 job; tanpa IG
+   1 job, yaitu laporan mingguan).
 
 **Token:** bila `--cek` menunjukkan token berakhir (mis. 60 hari), isi `IG_APP_ID` dan `IG_APP_SECRET` (App settings
 → Basic) lalu `jalankan post_instagram --refresh-token --akun bisnis`, atau buat token baru di dashboard.
 
-**Gagal di tengah publish** (status `gagal`): cek Instagram; bila belum tayang, `jalankan antrian ig-ulang --slot jam08`
-lalu `jalankan post_instagram --dari jam08`.
+**Gagal sebelum publish** (render, imgbb, atau pembuatan container): status `ig` dihapus, kode 1; aman dijalankan
+ulang. **Gagal di tengah/sesudah publish** (status `gagal` + pesan galat): tidak diulang otomatis. Cek Instagram;
+bila belum tayang, `jalankan antrian ig-ulang --slot jam08` lalu `jalankan post_instagram --dari jam08`.
 
-**Laporan mingguan** menambahkan satu pesan Instagram: follower, jumlah carousel, reach, suka, komentar, disimpan,
-dibagikan, dan 3 carousel dengan reach tertinggi (tanpa saran).
+**Laporan mingguan** berisi satu pesan Instagram: follower, jumlah postingan (gambar tunggal dan carousel), reach,
+suka, komentar, disimpan, dibagikan, dan 3 postingan dengan reach tertinggi (tanpa saran).
 
 ## Deploy otomatis (GitHub Actions)
 
@@ -388,13 +451,16 @@ dengan **reset_cron** dicentang (lihat *Hapus semua cron job Threads dan daftark
 
 `.github/workflows/hapus-gambar.yml` berjalan setiap hari pukul **23.00 WIB** (cron GitHub `0 16 * * *`, UTC) di
 runner yang sama dan menghapus semua isi `~/.openclaw/workspace/konten-threads/gambar/` (PNG dan file `.akun`).
-Jam itu sesudah posting terakhir (20.00) dan sebelum konten pertama dibuat (07.00), jadi gambar slot terjadwal tidak
+Jam itu sesudah posting terakhir (Instagram 19.00) dan sebelum konten pertama dibuat (09.00), jadi gambar slot terjadwal tidak
 ikut terhapus sebelum tayang; gambar yang sudah diposting sudah tersimpan di imgbb/Threads. Sebelum menghapus,
 workflow mencetak daftar file (waktu ubah, ukuran, nama) ke log dan ke ringkasan run, beserta jumlahnya. Bisa juga dijalankan manual: **Actions → Hapus gambar konten-threads → Run workflow**.
 Catatan: usulan manual untuk tanggal berikutnya yang gambarnya dibuat hari ini ikut terhapus dan perlu dirender ulang.
 Jadwal GitHub bisa terlambat beberapa menit, dan hanya berjalan dari branch default (`main`).
 
 ## Beberapa akun Threads
+
+> Saat ini kedua akun ada di `antrian.NONAKTIF` (lihat *Tema & jadwal per akun*), jadi tidak ada yang diposting ke
+> Threads. `--daftar-akun` tetap menampilkan akun nonaktif. Bagian ini berlaku bila akun diaktifkan lagi.
 
 Akun **`utama`** = @nasir19noor, akun **`bisnis`** = @lantip.ai.id; keduanya punya jadwal dan tema sendiri (lihat
 *Tema & jadwal per akun*). Di luar jadwal, akun mana pun bisa diposting sesuai permintaan (`threads @bisnis …`), dengan
@@ -414,7 +480,8 @@ tiap akun ditandai jam terjadwalnya, dan ada peringatan bila akun berjadwal belu
 4. `openclaw gateway restart`.
 
 **Memakai**: sebut akunnya di pesan pemicu, mis. `threads @bisnis teknologi pendek` atau `threads akun bisnis …`.
-Tanpa sebutan akun, konten untuk `utama`. Setiap usulan menyebut handle tujuannya, jadi periksa sebelum `OK`.
+Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` nonaktif (`antrian.AKUN_MANUAL`;
+`None` bila tidak ada akun aktif). Setiap usulan menyebut handle tujuannya, jadi periksa sebelum `OK`.
 
 **Watermark gambar** selalu handle akun yang memposting: @lantip.ai.id untuk slot `jam…`, @nasir19noor untuk slot
 `u…` (atau akun yang disebut untuk slot manual). Handle diambil dari `THREADS_HANDLE` / `THREADS_HANDLE_BISNIS` di
@@ -427,7 +494,9 @@ Tanpa sebutan akun, konten untuk `utama`. Setiap usulan menyebut handle tujuanny
 - **Anti posting ganda**: `post_threads` mengunci slot (`memposting`) sebelum memanggil API, jadi slot yang sama
   tidak pernah terposting dua kali walau perintahnya dijalankan ulang atau job cron-nya dobel. Jika posting terhenti
   setelah sebagian utas terbit, statusnya `gagal` dan tidak diulang otomatis: cek di Threads, lalu balas `OK <kode> 1`
-  untuk posting ulang. Cek job dobel: `openclaw cron list | grep -c "Threads posting"` harus sama dengan jumlah slot (19).
+  untuk posting ulang. Instagram memakai kunci yang sama (`ig.status = memposting`, lihat *Instagram*). Cek job
+  dobel: `openclaw cron list | grep -c "Threads instagram"` harus 2 dan `grep -c "Threads posting"` harus 0
+  (total job Threads 5).
 - Laporan: `~/.openclaw/workspace/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama workspace).
 - Ubah gaya tulisan di `referensi/gaya-bahasa.md`, sumber di `referensi/sumber-tren.md`, warna/desain di `templates/visual.html`
   (tata letak) dan `scripts/render_visual.py` (palet & font), arah seni desain bebas di `referensi/desain-bebas.md`.
@@ -435,3 +504,14 @@ Tanpa sebutan akun, konten untuk `utama`. Setiap usulan menyebut handle tujuanny
   pasangan font, dan varian palet yang paling lama tidak dipakai; desain bebas memakai arah seni yang berbeda tiap kali.
   Lihat riwayatnya: `jalankan ragam`; saran arah berikutnya: `jalankan ragam --saran`.
 - Konten **tidak pernah** diposting tanpa balasan "OK" dari Anda.
+
+## Pengembangan & uji
+
+Uji ada di `tests/` (pytest + Hypothesis), dijalankan di mesin pengembang, bukan di server. Uji memakai folder
+antrian sementara (`KONTEN_DATA_DIR`), tidak membaca `~/.openclaw/.env`, dan semua panggilan Threads/Instagram/imgbb
+diganti stub, jadi tidak ada yang terposting.
+
+```bash
+pip install -r tests/requirements-dev.txt
+pytest tests          # Windows: py -m pytest tests
+```

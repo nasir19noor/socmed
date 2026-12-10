@@ -14,7 +14,8 @@ tertentu (antrian.JADWAL: jam08 … jam20 = bisnis, u… = utama).
 Postingan pertama tanpa gambar: `polling` di opsi → poll_attachment; URL di teks → link_attachment.
 
 Env: THREADS_USER_ID[_AKUN], THREADS_ACCESS_TOKEN[_AKUN], IMGBB_API_KEY (untuk hosting gambar)
-Kode keluar: 0 sukses, 2 belum disetujui/sudah diposting/sedang diposting/dilewati/gagal sebelumnya, 1 error.
+Kode keluar: 0 sukses, 2 belum disetujui/sudah diposting/sedang diposting/dilewati/gagal sebelumnya/akun
+nonaktif di Threads (antrian.NONAKTIF, juga untuk slot terjadwal yang belum tersimpan dan --dry-run), 1 error.
 
 Anti posting ganda: sebelum memanggil API, slot diubah `disetujui` → `memposting` secara atomik (antrian.
 klaim_posting), jadi menjalankan perintah ini dua kali untuk slot yang sama tidak pernah memposting dua kali.
@@ -143,18 +144,28 @@ def permalink(pid):
         return ""
 
 
+def tolak_nonaktif(slot, pra):
+    """Kode 2 bila slot milik akun yang nonaktif di Threads (antrian.NONAKTIF), tersimpan atau belum.
+
+    Dipanggil sebelum klaim_posting dan sebelum API apa pun, jadi tidak ada panggilan Threads dan berkas
+    antrian tidak berubah."""
+    akun = antrian.akun_slot(pra) if pra else antrian.AKUN_SLOT.get(slot)
+    if akun in antrian.NONAKTIF:
+        print(f"Slot {slot} untuk akun {akun} yang nonaktif di Threads (antrian.NONAKTIF), tidak diposting.")
+        sys.exit(2)
+
+
 def jalankan(slot, tanggal, dry):
     global AKUN
+    pra = antrian.muat(tanggal)["slot"].get(slot)
+    tolak_nonaktif(slot, pra)
     if dry:
-        s = antrian.muat(tanggal)["slot"].get(slot)
+        s = pra
         if not s:
             print(f"Belum ada usulan slot {slot} ({tanggal})."); sys.exit(2)
         if s["status"] != "disetujui":
             print(f"Slot {slot} berstatus '{s['status']}', tidak diposting."); sys.exit(2)
     else:
-        pra = antrian.muat(tanggal)["slot"].get(slot)
-        if pra and antrian.akun_slot(pra) in antrian.NONAKTIF:
-            print(f"Slot {slot} untuk akun {antrian.akun_slot(pra)} yang nonaktif, tidak diposting."); sys.exit(2)
         # disetujui → memposting secara atomik; proses kedua untuk slot ini berhenti di sini (kode 2).
         s = antrian.klaim_posting(tanggal, slot)
     AKUN = antrian.akun_slot(s)
