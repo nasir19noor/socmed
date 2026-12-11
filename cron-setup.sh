@@ -12,7 +12,9 @@
 #     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.openclaw/.env
 #     (rubrik lain - Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, Berita - tidak dipublikasikan)
 #   laporan mingguan Minggu 21.00                                                 -> 1
-# Total 5 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 per slot Instagram + 1).
+#   sapa pagi 07.00 setiap hari: `jalankan sapa` mengirim "[LANTIP] Selamat pagi, ada yang bisa dibantu"
+#     ke setiap nomor di channels.whatsapp.allowFrom (dibaca tiap pagi; sekali per nomor per hari) -> 1
+# Total 6 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 per slot Instagram + 1 + 1).
 # Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel` dan `antrian.py cron-ig`), satu sumber
 # dengan antrian.JADWAL / JADWAL_IG / RUBRIK / jam_buat. Slot Instagram dari akun yang masih aktif di Threads
 # tetap cross-post (tanpa job buat sendiri; jam buat "-" di cron-ig).
@@ -70,7 +72,7 @@ while read -r AKUN SLOT DARI MENIT JAM MENIT_BUAT JAM_BUAT FORMAT; do
   fi
 done <<< "$TABEL_IG_SEMUA"
 N_IG="$(grep -c . <<< "$TABEL_IG" || true)"
-N_JOB=$((N_SLOT * 2 + N_IG_BUAT + N_IG + 1))
+N_JOB=$((N_SLOT * 2 + N_IG_BUAT + N_IG + 2))
 
 # ID semua job yang namanya diawali "Threads ". Format JSON `cron list` tidak didokumentasikan, jadi
 # diterima larik langsung atau objek berisi larik (jobs/items/data/automations); teks lain sebelum
@@ -148,6 +150,12 @@ done <<< "$TABEL_IG"
 openclaw cron add --name "Threads laporan mingguan" --cron "0 21 * * 0" --tz "$TZ_ID" \
   --session isolated \
   --message "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun (Threads aktif dan Instagram), satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya bila ada bagian Threads." \
+  --announce --channel telegram --to "$TELEGRAM"
+
+# ---- Sapa pagi (07.00 WIB): skrip yang mengirim, agen hanya menjalankannya sekali ----
+openclaw cron add --name "Threads sapa pagi" --cron "0 7 * * *" --tz "$TZ_ID" \
+  --session isolated --light-context \
+  --message "Jalankan perintah ini sekali: $SKRIP sapa . Jangan mengirim pesan WhatsApp sendiri dan jangan menjalankan mode konten apa pun. Balas hanya dengan baris ringkasan dari skrip." \
   --announce --channel telegram --to "$TELEGRAM"
 
 openclaw cron list

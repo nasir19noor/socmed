@@ -1,7 +1,7 @@
 ---
 name: konten-threads
-description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting 2× sehari hanya ke Instagram (10.00 Deep Dive, 19.00 Kisah Nyata) (cron Mode 6 + Mode 7, tanpa usulan). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.21.0
+description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting 2× sehari hanya ke Instagram (10.00 Deep Dive, 19.00 Kisah Nyata) (cron Mode 6 + Mode 7, tanpa usulan), plus sapa pagi WhatsApp 07.00 ke nomor allowlist (cron Mode 8). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
+version: 1.22.0
 metadata:
   openclaw:
     requires:
@@ -22,7 +22,8 @@ Semua konten **berbahasa Indonesia**. Pemilik di WhatsApp: **{{PEMILIK}}**.
 **Saluran:** WhatsApp = percakapan dengan pemilik (perintah, wizard `threads`, usulan, `skip`/`revisi`/`OK`, dan
 balasan singkatnya). **Semua laporan hanya ke Telegram `{{TELEGRAM}}`**: tautan/hasil setiap posting (Threads maupun
 Instagram, terjadwal maupun manual), error posting/pembuatan konten, dan laporan mingguan. Jangan mengirim laporan
-ke WhatsApp. Balasan akhir job cron otomatis terkirim ke Telegram; di luar cron kirim laporan dengan:
+ke WhatsApp. Satu-satunya pesan otomatis ke WhatsApp adalah sapa pagi (Mode 8), dan itu dikirim oleh skrip, bukan
+olehmu. Balasan akhir job cron otomatis terkirim ke Telegram; di luar cron kirim laporan dengan:
 ```bash
 openclaw message send --channel telegram --target {{TELEGRAM}} --message "<laporan>"
 ```
@@ -48,8 +49,9 @@ setiap hari, tetapi **hanya untuk Instagram**, di jam Instagram (`antrian.JADWAL
 | 18.00 | `jam16` | `ig19` 19.00 | **Kisah Nyata** | panjang → **carousel** |
 
 Konten tetap disimpan dengan **nama slot sumbernya** (`antrian simpan --slot jam08`, `post_instagram --dari jam08`);
-`ig10` dan `ig19` hanya nama jadwal Instagram. Job cron (5): `Threads buat <slot>` (Mode 6, 60 menit sebelum tayang
-untuk panjang, 30 menit untuk pendek) + `Threads instagram <ig>` (Mode 7) per baris tabel, ditambah laporan mingguan.
+`ig10` dan `ig19` hanya nama jadwal Instagram. Job cron (6): `Threads buat <slot>` (Mode 6, 60 menit sebelum tayang
+untuk panjang, 30 menit untuk pendek) + `Threads instagram <ig>` (Mode 7) per baris tabel, ditambah laporan mingguan
+(Mode 5) dan `Threads sapa pagi` 07.00 WIB (Mode 8, sapaan WhatsApp ke nomor allowlist, bukan konten).
 Job Instagram dan job pembuatnya hanya terdaftar bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `.env`.
 Slot `bisnis` lain (`jam10` Kisah Fiktif, `jam12` Fun Fact, `jam14` Kutipan Tokoh, `jam18` Tips & Trik, `jam20`
 Berita) dan semua slot `utama` **tidak dibuat dan tidak dipublikasikan** di mana pun selama Threads nonaktif.
@@ -620,6 +622,42 @@ usulan. Ada dua jenis slot, dibedakan otomatis oleh skrip:
    `post_instagram --dari <slot>` **sekali** untuk konten hari ini yang sudah `disetujui` (cross-post: sudah terposting
    di Threads); cek dulu dengan `--dry-run` bila ragu. Hasilnya ke Telegram; di WhatsApp cukup
    "✅ Sudah diposting, tautannya di Telegram."
+
+## Mode 8 — Sapa pagi (cron "Threads sapa pagi" 07.00 WIB)
+
+Setiap pagi skrip `sapa` mengirim teks persis `[LANTIP] Selamat pagi, ada yang bisa dibantu` lewat WhatsApp ke
+setiap nomor di `channels.whatsapp.allowFrom` (dibaca dari konfigurasi OpenClaw setiap kali jalan). Entri `*`, id
+grup, dan nomor ganda dilewati; antar-kiriman ada jeda 2 detik. Nomor yang sudah disapa dicatat di
+`~/.openclaw/workspace/konten-threads/sapa/YYYY-MM-DD.json`, jadi tidak ada yang disapa dua kali dalam sehari.
+Job ini **tidak menjalankan mode konten apa pun** (tidak riset, tidak membuat atau memposting konten).
+
+1. Jalankan perintah dari pesan cron, **sekali**:
+   ```bash
+   {SKILL_DIR}/scripts/jalankan sapa
+   ```
+2. Balas **hanya dengan baris ringkasan** dari skrip (balasan akhir cron → Telegram), mis.
+   "🌅 Sapa pagi: 3 terkirim, 0 sudah hari ini, 1 entri dilewati, 0 gagal". Nomor di keluaran sudah disamarkan
+   (`+62*******1234`); jangan menuliskan nomor utuh di balasan.
+   - Kode 0: selesai, termasuk "Sapa pagi: tidak ada nomor untuk disapa (…)" dan "0 terkirim, N sudah hari ini".
+   - Kode 1: "❌ Sapa pagi: allowlist tidak terbaca (…)" atau semua kiriman gagal (mis. WhatsApp terputus).
+     Laporkan apa adanya; jangan mencoba memperbaikinya dengan mengirim sendiri.
+3. **Jangan pernah mengirim sapaan sendiri** dengan `openclaw message send` atau tool pesan, dan jangan mengulang
+   nomor satu per satu. Hanya skrip yang mengirim, agar teks, jeda, dan log selalu benar.
+4. **Jangan menjalankan ulang** setelah sebagian gagal kecuali pemilik memintanya. Bila diminta, cukup
+   `jalankan sapa` sekali lagi: log mencegah sapaan ganda, jadi run ulang hanya mencoba nomor yang gagal.
+
+**Balasan dari nomor yang disapa** adalah chat biasa: jawab dengan ramah dan membantu. Aturan Mode 2 tetap berlaku:
+hanya **{{PEMILIK}}** yang boleh menyetujui, merevisi, melewati, atau meminta konten; perintah konten dari nomor lain
+(`OK n`, `revisi`, `skip`, `threads …`, "posting …") ditolak dengan sopan tanpa menjalankan skrip apa pun.
+
+**Permintaan pemilik** (hanya {{PEMILIK}}; nomor lain ditolak seperti di atas):
+- "sapa pagi sekarang" → `{SKILL_DIR}/scripts/jalankan sapa` **sekali**; kirim baris ringkasannya ke Telegram
+  (`openclaw message send --channel telegram --target {{TELEGRAM}} --message "<ringkasan>"`), lalu balas singkat di
+  WhatsApp: "🌅 Sapa pagi sudah dijalankan, ringkasannya di Telegram."
+- "cek sapa" → `{SKILL_DIR}/scripts/jalankan sapa --dry-run` (hanya mencetak penerima tersamar dan teksnya; tidak
+  mengirim, tidak menulis log); kirim hasilnya ke Telegram dan balas singkat di WhatsApp.
+- Daftar penerima diubah di konfigurasi OpenClaw (`channels.whatsapp.allowFrom`, mis. `openclaw config set`);
+  perubahan berlaku pagi berikutnya tanpa reset cron.
 
 ## Aturan keamanan konten
 

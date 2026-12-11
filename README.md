@@ -3,8 +3,13 @@
 > ⚠️ **Setelah merge perubahan "Instagram saja" ke `main`, lakukan sekali:** GitHub → **Actions → Deploy
 > konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Push biasa tidak menyentuh cron, jadi tanpa
 > langkah ini server masih menjalankan 17 job lama (termasuk "Threads posting" untuk @lantip.ai.id yang sudah
-> dinonaktifkan Threads). Setelah reset ada **5 job** (2 buat + 2 instagram + 1 laporan mingguan). Cek di server:
-> `jalankan antrian jadwal`, `jalankan post_instagram --dari jam08 --dry-run`, dan `openclaw cron list`.
+> dinonaktifkan Threads). Setelah reset ada **6 job** (2 buat + 2 instagram + 1 laporan mingguan + 1 sapa pagi).
+> Cek di server: `jalankan antrian jadwal`, `jalankan post_instagram --dari jam08 --dry-run`, `jalankan sapa --dry-run`,
+> dan `openclaw cron list`.
+>
+> ⚠️ **Setelah merge "Sapa pagi WhatsApp" ke `main`, lakukan sekali hal yang sama** (Run workflow dengan
+> **reset_cron**). Tanpa reset, job "Threads sapa pagi" belum terdaftar dan sapa pagi tidak pernah terkirim. Lihat
+> *Sapa pagi WhatsApp*.
 
 Alur:
 
@@ -14,6 +19,7 @@ permanen oleh Threads). Konten tetap dibuat OTOMATIS, tanpa usulan, tetapi hanya
   10.00 Deep Dive (carousel) · 19.00 Kisah Nyata (carousel)
   (Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, dan Berita tidak dipublikasikan di mana pun)
 
+07.00 WIB setiap hari     cron "sapa pagi" → "[LANTIP] Selamat pagi, ada yang bisa dibantu" ke setiap nomor allowlist WA
 60 mnt sebelum jam IG     cron "buat"      → baca rubrik → riset → 1 konten + visual → langsung disetujui (tanpa WA)
 jam Instagram             cron "instagram" → diposting ke Instagram @lantip.ai.id → tautan ke Telegram
 Sebelum tayang Anda bisa "skip 08" / "revisi 08 1: ..." / "ganti topik 16" (dari nomor pemilik)
@@ -48,8 +54,9 @@ skills/konten-threads/
   scripts/laporan.py        laporan mingguan dari Threads Insights → SQLite + JSON/MD + pesan Telegram
   scripts/post_instagram.py posting ke Instagram: 1 gambar (rubrik pendek) atau carousel (panjang) (lihat "Instagram")
   templates/carousel.html   slide Instagram 1080×1350
+  scripts/sapa.py           sapa pagi WhatsApp ke setiap nomor di allowlist (lihat "Sapa pagi WhatsApp")
 pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.openclaw/.env
-cron-setup.sh               mendaftarkan 5 cron job (2 buat + 2 instagram @lantip.ai.id, 1 laporan); `reset` = hapus job Threads lalu daftarkan ulang
+cron-setup.sh               mendaftarkan 6 cron job (2 buat + 2 instagram @lantip.ai.id, 1 laporan, 1 sapa pagi); `reset` = hapus job Threads lalu daftarkan ulang
 .github/workflows/deploy.yml  deploy otomatis ke server OpenClaw (self-hosted runner)
 .github/workflows/hapus-gambar.yml  hapus semua gambar di server setiap hari 23.00 WIB
 AGENTS-tambahan.md          aturan pemicu kata "threads" (tempel ke AGENTS.md)
@@ -127,6 +134,7 @@ openclaw config set agents.defaults.model.primary "anthropic/claude-sonnet-4-6"
 
 ### 5. WhatsApp — sudah sesuai
 Pastikan `allowFrom` OpenClaw memuat nomor pemilik (`THREADS_PEMILIK`). Skill hanya menerima perintah konten dari nomor itu; nomor lain di allowlist tetap bisa chat biasa.
+Setiap nomor di `allowFrom` (termasuk pemilik) juga menerima sapa pagi pukul 07.00 (lihat *Sapa pagi WhatsApp*).
 
 ### 5b. Trigger manual "threads"
 Sudah dipasang oleh `pasang.sh` (langkah 1): isi `AGENTS-tambahan.md`, dengan nomor pemilik terisi, ditambahkan ke
@@ -149,6 +157,11 @@ Uji posting Instagram tanpa benar-benar memposting (perlu konten `jam08` yang su
 ~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_instagram --dari jam08 --dry-run
 ```
 (`post_threads --slot jam08` kini selalu keluar dengan kode 2, "nonaktif di Threads".)
+
+Cek penerima sapa pagi tanpa mengirim apa pun:
+```bash
+~/.openclaw/workspace/skills/konten-threads/scripts/jalankan sapa --dry-run
+```
 
 ## Perintah via WhatsApp (dari nomor pemilik)
 
@@ -189,6 +202,7 @@ Bot lalu mengirim 2 opsi. Balas `OK 1` untuk menyetujui, dan konten akan diposti
 | `buatkan konten tema parenting gen alpha` | usulan manual bertema (2 opsi, perlu `OK`) |
 | `analisa tren teknologi minggu ini` | ringkasan + ide konten |
 | `threads laporan` / `threads laporan @bisnis` | laporan mingguan sekarang (saat ini Instagram saja) |
+| `sapa pagi sekarang` | `jalankan sapa` sekali; ringkasannya dikirim ke Telegram (nomor yang sudah disapa hari ini dilewati) |
 
 Kode slot memakai **slot sumber**, bukan jam Instagram: `08` = `jam08` (Deep Dive, tayang IG 10.00), `16` = `jam16`
 (Kisah Nyata, IG 19.00). `ig10`/"yang jam 10" = `jam08`, `ig19` = `jam16`. Slot lain tidak berisi konten. Setelah konten
@@ -323,19 +337,22 @@ menit_buat jam_buat format`, mis. `bisnis ig10 jam08 0 10 0 9 panjang`; `- -` = 
 
 Dipakai saat pindah versi, atau bila daftar job di server tidak lagi cocok dengan repo (mis. job buatan tangan).
 Job yang namanya diawali **"Threads "** dihapus semua (termasuk job dari versi lama, mis. "Threads posting jam08"),
-lalu **5 job** didaftarkan ulang:
+lalu **6 job** didaftarkan ulang:
 
 | Job | Jumlah | Jam (WIB) |
 |---|---|---|
+| `Threads sapa pagi` | 1 | setiap hari 07.00 |
 | `Threads buat jam08` / `jam16` | 2 | 09.00 / 18.00 |
 | `Threads instagram ig10` / `ig19` | 2 | 10.00 / 19.00 |
 | `Threads laporan mingguan` | 1 | Minggu 21.00 |
 
-Nama job tetap diawali "Threads " agar `reset` bisa menghapusnya. Job buat dan instagram sebuah slot hanya didaftarkan
+Nama job tetap diawali "Threads " agar `reset` bisa menghapusnya (termasuk "Threads sapa pagi", walau isinya
+WhatsApp). Job buat dan instagram sebuah slot hanya didaftarkan
 bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `~/.openclaw/.env`; bila tidak, keduanya dilewati dan
-nama variabel yang kurang dicetak (tanpa IG: 1 job). Sebelumnya 11 job (5 buat + 5 instagram + 1), dan sebelum itu
+nama variabel yang kurang dicetak (tanpa IG: 2 job, laporan dan sapa pagi). Sebelumnya 5 job (tanpa sapa pagi), sebelum itu
+11 job (5 buat + 5 instagram + 1), dan sebelum itu lagi
 17 job (bisnis 7 buat + 7 posting, Instagram 2, laporan 1). Bila akun diaktifkan lagi di Threads: hanya `bisnis` =
-17 job (7 buat + 7 posting + 2 instagram cross-post + 1), kedua akun = 41. Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
+18 job (7 buat + 7 posting + 2 instagram cross-post + laporan + sapa pagi), kedua akun = 42. Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
   dipasang dulu, kemudian cron di-reset; ringkasannya tampil di halaman run.
@@ -371,6 +388,47 @@ per jam posting (dibulatkan ke jam terdekat), jadi terlihat slot mana yang palin
   aplikasi Meta, buat token baru untuk tiap akun, isi `~/.openclaw/.env`, lalu `openclaw gateway restart`.
 - **Job laporan belum ada di server?** Jalankan reset cron (lihat *Hapus semua cron job Threads dan daftarkan
   ulang*); job laporan ikut didaftarkan.
+
+## Sapa pagi WhatsApp
+
+Setiap hari pukul **07.00 WIB** job **"Threads sapa pagi"** (isolated, light context) menjalankan `jalankan sapa`
+sekali. Skrip itu mengirim teks persis ini ke setiap nomor di allowlist WhatsApp OpenClaw:
+
+```
+[LANTIP] Selamat pagi, ada yang bisa dibantu
+```
+
+Satu baris ringkasan dikirim ke Telegram (`THREADS_TELEGRAM`), mis.
+`🌅 Sapa pagi: 3 terkirim, 0 sudah hari ini, 1 entri dilewati, 1 gagal (+62*******5678: <alasan>)`.
+
+- **Penerima** = `channels.whatsapp.allowFrom`, dibaca ulang setiap pagi lewat
+  `openclaw config get channels.whatsapp.allowFrom --json`. Entri `*`, id grup (`…@g.us`), entri kosong, dan yang
+  bukan nomor internasional (`+` dan 9–15 angka; spasi, `-`, `.`, `()`, awalan `whatsapp:` dan `00` dirapikan)
+  dilewati; nomor ganda dikirimi sekali. Pengiriman lewat `openclaw message send --channel whatsapp`, dengan jeda
+  2 detik antar-nomor.
+- **Mengubah penerima:** ubah `allowFrom` (mis. `openclaw config set channels.whatsapp.allowFrom …` atau edit
+  konfigurasi OpenClaw). Berlaku mulai pagi berikutnya; **tidak perlu reset cron**. Ingat bahwa `allowFrom` juga
+  menentukan siapa yang boleh chat dengan bot.
+- **Tidak ada sapa ganda:** nomor yang terkirim dicatat di
+  `~/.openclaw/workspace/konten-threads/sapa/YYYY-MM-DD.json` setelah tiap kiriman, di bawah kunci file per hari.
+  Run kedua di hari yang sama (job dobel, jalankan ulang manual) hanya mengirim ke nomor yang belum tercatat,
+  jadi menjalankan ulang setelah sebagian gagal hanya mengulang nomor yang gagal. Log ini hanya ada di server.
+- **Nomor disamarkan:** keluaran skrip (termasuk pesan galat) hanya menampilkan 4 angka terakhir, mis.
+  `+62*******1234`.
+- **Kode keluar:** 0 = selesai (termasuk tidak ada nomor untuk disapa, atau semua sudah disapa hari ini); 1 =
+  allowlist tidak terbaca, atau semua kiriman gagal (mis. WhatsApp terputus).
+- **Cek tanpa mengirim:** `jalankan sapa --dry-run` mencetak penerima (tersamar) dan teksnya, tanpa mengirim dan tanpa
+  menulis log. `--tanggal YYYY-MM-DD` hanya untuk uji (tanggal log).
+- **Balasan dari nomor yang disapa** adalah chat biasa. Perintah konten (`threads`, `OK`, `skip`, `revisi`, …) tetap
+  hanya dari nomor pemilik. Pemilik bisa meminta `sapa pagi sekarang` untuk menjalankannya sekali di luar jadwal.
+
+> ⚠️ **Risiko spam/blokir WhatsApp.** Pesan harian yang tidak diminta bisa dilaporkan sebagai spam, dan WhatsApp bisa
+> membatasi atau memblokir nomor bot (yang juga dipakai untuk perintah ke OpenClaw). Jaga daftar tetap kecil, isi hanya
+> nomor orang yang sudah setuju menerima sapa ini, dan hapus nomor yang tidak lagi ingin menerimanya.
+
+**Setelah merge**, jalankan sekali **Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**, lalu
+cek di server: `jalankan sapa --dry-run` dan `openclaw cron list | grep -c "Threads sapa pagi"` (harus 1). Uji kirim
+sungguhan sekali bila perlu: `openclaw cron run <id "Threads sapa pagi">`.
 
 ## Instagram @lantip.ai.id (satu-satunya kanal yang berjalan)
 
@@ -412,8 +470,8 @@ dipublikasikan.
    `disetujui`; slide di `~/.openclaw/workspace/konten-threads/instagram/<tanggal>_jam08/`). `--akun` bawaannya
    `antrian.AKUN_IG` (`bisnis`).
 6. Reset cron (**Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**): job "Threads buat" dan
-   "Threads instagram" tiap slot hanya didaftarkan bila kedua variabel IG di atas sudah terisi (5 job; tanpa IG
-   1 job, yaitu laporan mingguan).
+   "Threads instagram" tiap slot hanya didaftarkan bila kedua variabel IG di atas sudah terisi (6 job; tanpa IG
+   2 job, yaitu laporan mingguan dan sapa pagi).
 
 **Token:** bila `--cek` menunjukkan token berakhir (mis. 60 hari), isi `IG_APP_ID` dan `IG_APP_SECRET` (App settings
 → Basic) lalu `jalankan post_instagram --refresh-token --akun bisnis`, atau buat token baru di dashboard.
@@ -495,8 +553,9 @@ Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` n
   tidak pernah terposting dua kali walau perintahnya dijalankan ulang atau job cron-nya dobel. Jika posting terhenti
   setelah sebagian utas terbit, statusnya `gagal` dan tidak diulang otomatis: cek di Threads, lalu balas `OK <kode> 1`
   untuk posting ulang. Instagram memakai kunci yang sama (`ig.status = memposting`, lihat *Instagram*). Cek job
-  dobel: `openclaw cron list | grep -c "Threads instagram"` harus 2 dan `grep -c "Threads posting"` harus 0
-  (total job Threads 5).
+  dobel: `openclaw cron list | grep -c "Threads instagram"` harus 2, `grep -c "Threads sapa pagi"` harus 1, dan
+  `grep -c "Threads posting"` harus 0 (total job Threads 6).
+- Log sapa pagi: `~/.openclaw/workspace/konten-threads/sapa/` (satu file JSON per hari; tidak tersentuh deploy).
 - Laporan: `~/.openclaw/workspace/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama workspace).
 - Ubah gaya tulisan di `referensi/gaya-bahasa.md`, sumber di `referensi/sumber-tren.md`, warna/desain di `templates/visual.html`
   (tata letak) dan `scripts/render_visual.py` (palet & font), arah seni desain bebas di `referensi/desain-bebas.md`.

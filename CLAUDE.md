@@ -5,8 +5,9 @@
 > (`bisnis`) publishes two posts per day, created for and posted only to Instagram
 > (`antrian.JADWAL_IG`, see "Instagram" below): 10:00 Deep Dive (`jam08`) and 19:00 Kisah
 > Nyata (`jam16`), both carousels. Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
-> Berita are not published anywhere. Cron = **5 jobs**. After merging a change
-> like this, the owner runs **Actions → Deploy konten-threads → Run workflow** with
+> Berita are not published anywhere. A daily 07:00 WhatsApp greeting goes to every
+> number in `channels.whatsapp.allowFrom` (see "Greeting" below). Cron = **6 jobs**. After merging a change
+> like this (including the greeting), the owner runs **Actions → Deploy konten-threads → Run workflow** with
 > **reset_cron** ticked once; a push alone never touches cron, so the old jobs would keep running.
 
 Automated Threads content for one personal account, run by an **OpenClaw**
@@ -43,8 +44,9 @@ skills/konten-threads/          the OpenClaw skill — copied to ~/.openclaw/wor
   scripts/contoh.py             add / list / remove style examples
   scripts/post_instagram.py     posts to Instagram: one image (short rubric) or a carousel (long rubric)
   templates/carousel.html       1080×1350 Instagram slide (sampul / isi / penutup / gambar)
+  scripts/sapa.py               07:00 WhatsApp greeting to every number in channels.whatsapp.allowFrom
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
-cron-setup.sh                   registers the OpenClaw cron jobs (WIB; currently 5)
+cron-setup.sh                   registers the OpenClaw cron jobs (WIB; currently 6)
 tests/                          pytest + Hypothesis suite (run on a dev machine, not the host)
 AGENTS-tambahan.md              "threads" trigger rule; pasang.sh puts it in ~/.openclaw/workspace/AGENTS.md
 env.example                     variables for ~/.openclaw/.env
@@ -83,7 +85,8 @@ re-run after every update.
 
 ## How it works
 
-**Modes** (SKILL.md; Mode 7 = Instagram, see "Instagram" below):
+**Modes** (SKILL.md; Mode 7 = Instagram, see "Instagram" below; Mode 8 =
+morning greeting, see "Greeting"):
 1. **Proposals** — only for owner requests ("buatkan konten …") and manual
    slots: research on the account's theme, 2 options, visuals, `antrian
    simpan`, each option to WhatsApp, wait for `OK`. Scheduled slots of both
@@ -156,11 +159,12 @@ re-run after every update.
    content rules apply (SKILL.md Mode 6), since nobody reviews before it
    goes live.
 
-**Cron** (`cron-setup.sh`): **5 jobs** (was 11, before that 17): 2 "Threads buat <source
+**Cron** (`cron-setup.sh`): **6 jobs** (was 5, before that 11, before that 17): 2 "Threads buat <source
 slot>" (`jam08` 09:00, `jam16` 18:00), 2 "Threads instagram <ig slot>" (`ig10`
-10:00, `ig19` 19:00), plus the weekly report. Names keep the
+10:00, `ig19` 19:00), the weekly report, and "Threads sapa pagi" (07:00, see
+"Greeting"). Names keep the
 `Threads ` prefix so `reset` removes jobs from every older version.
-`N_JOB = N_SLOT*2 + N_IG_BUAT + N_IG + 1`.
+`N_JOB = N_SLOT*2 + N_IG_BUAT + N_IG + 2` (report + greeting; 2 without IG env).
 
 `antrian.NONAKTIF = {"utama", "bisnis"}` means "disabled on Threads" (both
 accounts were disabled permanently by Threads): `cron-tabel` skips their
@@ -172,8 +176,8 @@ API call, `daftar_akun()` leaves them out of the Threads report, and
 default to `antrian.AKUN_MANUAL`, which is now `None`, so a manual `simpan`
 exits with "Tidak ada akun Threads aktif". JADWAL/RUBRIK/TEMA/OTOMATIS are
 unchanged, so re-enabling = remove the account from `NONAKTIF` + deploy with
-reset_cron (only `bisnis`: 17 jobs = 7 buat + 7 posting + 2 instagram
-cross-posts + 1; both: 41). Threads slots, times, days and formats come from `python3
+reset_cron (only `bisnis`: 18 jobs = 7 buat + 7 posting + 2 instagram
+cross-posts + report + greeting; both: 42). Threads slots, times, days and formats come from `python3
 skills/konten-threads/scripts/antrian.py cron-tabel` (one line per slot:
 akun slot menit_buat jam_buat menit_posting jam_posting hari format;
 hari `*` or 0–6) and Instagram slots from `antrian.py cron-ig` (8 columns:
@@ -356,7 +360,7 @@ for carousels) + sources + ≤5 hashtags (topic tag + `IG_HASHTAG[_AKUN]`),
 ≤2200 chars. `cron-setup.sh` registers a slot's create and instagram jobs
 **only** when `IG_ACCESS_TOKEN[_AKUN]` and `IG_USER_ID[_AKUN]` exist in
 `~/.openclaw/.env`, otherwise it prints the missing names and skips both
-(5 jobs with them, 1 without). Images go through imgbb
+(6 jobs with them, 2 without). Images go through imgbb
 (`post_threads.unggah_gambar`), then an IMAGE container (single image) or
 child containers → CAROUSEL container → `media_publish` on
 `graph.facebook.com/v21.0` — the token comes from "API setup with Unified
@@ -366,6 +370,46 @@ before `media_publish` removes `ig` (retryable, exit 1), during/after sets
 `gagal` with the error (never retried automatically; `antrian ig-ulang
 --slot S` clears it). Slides are deleted after a successful post (kept on
 dry-run/failure under `konten-threads/instagram/<date>_<slot>/`).
+
+**Greeting** (`sapa.py`, stdlib only, SKILL.md Mode 8). Cron "Threads sapa
+pagi" (`0 7 * * *` Asia/Jakarta, `--session isolated --light-context`,
+announced to Telegram) tells the agent to run `jalankan sapa` once and reply
+with its summary line. The script sends exactly `sapa.TEKS` = `[LANTIP]
+Selamat pagi, ada yang bisa dibantu` to every number in
+`channels.whatsapp.allowFrom`, `JEDA` = 2 s apart, via `openclaw message send
+--channel whatsapp --target <n> --message <text>` (argument list, no shell,
+60 s timeout). Design decisions:
+- **The script sends; the agent only runs it.** A model looping over numbers
+  could skip, rephrase, or retry and double-send. Don't move sending into
+  the prompt.
+- **Allowlist via the CLI** (`openclaw config get channels.whatsapp.allowFrom
+  --json`, retried without `--json` if rejected): `openclaw.json` is JSON5,
+  which the stdlib can't parse. Output is parsed tolerantly (first `[`/`{`,
+  `raw_decode`, `{"value": …}` unwrapped); "not found"/`null` = `[]`.
+  `normalisasi` strips spaces, `-`, `.`, `()`, a `whatsapp:` prefix, turns
+  `00` into `+`, and keeps only `^\+[0-9]{9,15}$`; `penerima` dedupes in
+  first-seen order and counts skipped entries (`*`, `…@g.us`, junk). It is read
+  every run, so changing recipients needs no cron reset.
+- **Per-day log + lock**: `<KONTEN_DATA_DIR>/../sapa/YYYY-MM-DD.json`
+  (`{"tanggal", "terkirim": {number: "HH:MM:SS"}}`), rewritten atomically
+  after each successful send, under `kunci_hari` (`fcntl.flock` on
+  `.YYYY-MM-DD.lock` for the whole run; no-op on Windows). A second run waits,
+  then skips logged numbers; failed numbers are not logged, so a rerun retries
+  only those. The log is host-only and outside `skills/`, so deploys keep it.
+- **Masking**: output never contains a full number. `samarkan` keeps the last 4
+  digits (`+62*******1234`); `samarkan_teks` masks any 9–15-digit run in
+  error text from the CLI.
+- **Exit**: 0 = done (also "nobody to greet" / "all already greeted"); 1 =
+  allowlist unreadable, or sends were attempted and all failed. `--dry-run`
+  prints masked recipients and the text, sends and writes nothing;
+  `--tanggal` sets the log date (tests).
+- **`Threads ` name prefix** although it is WhatsApp, so `cron-setup.sh reset`
+  removes it with the rest. Adding the job required one deploy with
+  **reset_cron**.
+Replies from greeted numbers are ordinary chat; content commands stay
+owner-only. Daily unsolicited messages risk WhatsApp spam reports or a ban
+of the bot number, so the README tells the owner to keep the list small and
+opted-in.
 
 ## Conventions and gotchas
 
@@ -448,8 +492,9 @@ KONTEN_DATA_DIR=/tmp/antrian ./jalankan antrian status
 KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_instagram --dari jam08 --dry-run
 KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_threads --slot jam08 --dry-run      # exits 2: nonaktif di Threads
 ./jalankan render_visual --kategori lokal --judul "Uji *visual*" --isi "Tes" --out /tmp/uji.png
+./jalankan sapa --dry-run      # on the host: masked recipients + text, sends and logs nothing
 ```
 
-`post_threads` without `--dry-run`, and anything with `openclaw message
-send` or `openclaw cron add`, acts on the real account and the owner's
-WhatsApp — do not run those to test.
+`post_threads` without `--dry-run`, `sapa` without `--dry-run`, and anything with `openclaw message
+send` or `openclaw cron add`, acts on the real account and real WhatsApp
+numbers — do not run those to test.
