@@ -1,11 +1,26 @@
-# Konten Threads Otomatis — OpenClaw + Claude
+# Konten Threads Otomatis — Hermes Agent + Claude
+
+> ⚠️ **Pindah dari OpenClaw ke Hermes Agent — lakukan sekali, berurutan:**
+> 1. **Matikan OpenClaw dulu** agar tidak ada posting/sapa ganda: hapus job lama
+>    (`openclaw cron list`, lalu `openclaw cron remove <id>` untuk setiap job "Threads …"), lalu
+>    hentikan gateway OpenClaw (`openclaw gateway stop`). Satu nomor WhatsApp hanya bisa ditautkan ke satu gateway.
+> 2. Pasang Hermes Agent, tautkan WhatsApp (`hermes whatsapp`) dan Telegram (lihat *Telegram*), pilih model Claude.
+> 3. Pindahkan variabel dari `~/.openclaw/.env` ke `~/.hermes/.env` (lihat `env.example`), dan isi
+>    `WHATSAPP_ALLOWED_USERS` dengan nomor yang dulu ada di `channels.whatsapp.allowFrom` (tanpa `+`, dipisah koma).
+> 4. Pindahkan data: `~/.openclaw/workspace/konten-threads/` → `~/.hermes/konten-threads/` (antrian, laporan, log
+>    sapa) dan `~/.openclaw/workspace/skills/konten-threads/referensi/contoh-postingan.md` →
+>    `~/.hermes/skills/konten-threads/referensi/contoh-postingan.md` (contoh gaya pemilik, hanya ada di server).
+> 5. Daftarkan self-hosted runner dengan label **`contabo-2-hermes`** (lihat *Deploy otomatis*), lalu jalankan
+>    **Actions → Deploy konten-threads → Run workflow** dengan **reset_cron** dicentang.
+> 6. Cek: `hermes skills list | grep konten-threads`, `hermes cron list` (6 job "Threads …"),
+>    `jalankan sapa --dry-run`, `jalankan post_instagram --dari jam08 --dry-run`.
 
 > ⚠️ **Setelah merge perubahan "Instagram saja" ke `main`, lakukan sekali:** GitHub → **Actions → Deploy
 > konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Push biasa tidak menyentuh cron, jadi tanpa
 > langkah ini server masih menjalankan 17 job lama (termasuk "Threads posting" untuk @lantip.ai.id yang sudah
 > dinonaktifkan Threads). Setelah reset ada **6 job** (2 buat + 2 instagram + 1 laporan mingguan + 1 sapa pagi).
 > Cek di server: `jalankan antrian jadwal`, `jalankan post_instagram --dari jam08 --dry-run`, `jalankan sapa --dry-run`,
-> dan `openclaw cron list`.
+> dan `hermes cron list`.
 >
 > ⚠️ **Setelah merge "Sapa pagi WhatsApp" ke `main`, lakukan sekali hal yang sama** (Run workflow dengan
 > **reset_cron**). Tanpa reset, job "Threads sapa pagi" belum terdaftar dan sapa pagi tidak pernah terkirim. Lihat
@@ -28,11 +43,11 @@ Trigger manual "threads" saat ini tidak bisa memposting ke Threads (tidak ada ak
 menawarkan Instagram untuk konten hari ini. Chat bebas ("analisa tren buku minggu ini") tetap bisa.
 ```
 
-**Bot** = nomor WhatsApp OpenClaw. **Pemilik** = satu-satunya nomor yang boleh menyetujui dan memicu konten.
+**Bot** = nomor WhatsApp yang ditautkan ke Hermes. **Pemilik** = satu-satunya nomor yang boleh menyetujui dan memicu konten.
 **Laporan hanya di Telegram:** tautan setiap posting (Threads & Instagram), error, dan laporan mingguan dikirim ke chat
-Telegram pemilik dengan bot OpenClaw (`THREADS_TELEGRAM`). WhatsApp tetap dipakai untuk memberi perintah ke OpenClaw
+Telegram pemilik dengan bot Telegram Hermes (`THREADS_TELEGRAM`). WhatsApp tetap dipakai untuk memberi perintah ke Hermes
 (`threads`, `skip`, `revisi`, `OK`, chat bebas) dan menerima balasan singkatnya. Lihat *Telegram* di bawah.
-Nomor pemilik tidak ditulis di repo: isi `THREADS_PEMILIK` di `~/.openclaw/.env`, lalu `pasang.sh` memasukkannya ke skill.
+Nomor pemilik tidak ditulis di repo: isi `THREADS_PEMILIK` di `~/.hermes/.env`, lalu `pasang.sh` memasukkannya ke skill.
 
 ## Isi paket
 
@@ -55,37 +70,38 @@ skills/konten-threads/
   scripts/post_instagram.py posting ke Instagram: 1 gambar (rubrik pendek) atau carousel (panjang) (lihat "Instagram")
   templates/carousel.html   slide Instagram 1080×1350
   scripts/sapa.py           sapa pagi WhatsApp ke setiap nomor di allowlist (lihat "Sapa pagi WhatsApp")
-pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.openclaw/.env
+pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.hermes/.env
 cron-setup.sh               mendaftarkan 6 cron job (2 buat + 2 instagram @lantip.ai.id, 1 laporan, 1 sapa pagi); `reset` = hapus job Threads lalu daftarkan ulang
-.github/workflows/deploy.yml  deploy otomatis ke server OpenClaw (self-hosted runner)
+.github/workflows/deploy.yml  deploy otomatis ke server Hermes (self-hosted runner)
 .github/workflows/hapus-gambar.yml  hapus semua gambar di server setiap hari 23.00 WIB
-AGENTS-tambahan.md          aturan pemicu kata "threads" (tempel ke AGENTS.md)
+AGENTS-tambahan.md          aturan pemicu kata "threads" (pasang.sh menambahkannya ke ~/.hermes/SOUL.md)
 env.example                 variabel yang perlu diisi
 ```
 
 ## Langkah pemasangan
 
 ### 1. Isi nomor pemilik, lalu pasang skill
-Tambahkan ke `~/.openclaw/.env` (lihat `env.example`):
+Tambahkan ke `~/.hermes/.env` (lihat `env.example`):
 ```bash
 THREADS_PEMILIK=+62812xxxxxxx
 ```
 Lalu dari folder repo ini:
 ```bash
 bash pasang.sh
-openclaw skills list | grep konten-threads
+hermes skills list | grep konten-threads
 ```
-`pasang.sh` menyalin skill ke `~/.openclaw/workspace/skills/konten-threads`, mengisi nomor pemilik ke
-`SKILL.md`, dan menambahkan aturan pemicu "threads" ke `AGENTS.md` (sekali saja). Contoh gaya yang sudah
+`pasang.sh` menyalin skill ke `~/.hermes/skills/konten-threads`, mengisi nomor pemilik ke
+`SKILL.md`, dan menambahkan aturan pemicu "threads" ke `~/.hermes/SOUL.md` (sekali saja; bagian itu ditandai
+dan diperbarui setiap kali `pasang.sh` dijalankan, sisa `SOUL.md` tidak disentuh). Contoh gaya yang sudah
 tersimpan di server (`contoh-postingan.md`) **tidak ditimpa**. Jalankan ulang setiap kali repo diperbarui.
 
 ### 2. Pasang perender gambar di virtual environment
 Semua skrip dijalankan lewat `scripts/jalankan`, yang otomatis memakai Python dari venv
-`/home/openclaw/projects/threads/venv` (yaitu `/home/openclaw/projects/threads/venv/bin/python`).
-Jika venv Anda pindah, set `KONTEN_VENV=/lokasi/baru` di `~/.openclaw/.env`.
+`~/projects/threads/venv` milik user yang menjalankan Hermes (yaitu `~/projects/threads/venv/bin/python`).
+Jika venv Anda pindah, set `KONTEN_VENV=/lokasi/baru` di `~/.hermes/.env`.
 
 ```bash
-source /home/openclaw/projects/threads/venv/bin/activate
+source ~/projects/threads/venv/bin/activate
 pip install playwright
 python -m playwright install chromium
 sudo $(which python) -m playwright install-deps chromium  # sekali saja, pustaka sistem untuk Chromium di Linux
@@ -96,7 +112,7 @@ Skrip lain hanya memakai pustaka bawaan Python, jadi tidak perlu paket tambahan.
 
 Uji:
 ```bash
-~/.openclaw/workspace/skills/konten-threads/scripts/jalankan render_visual \
+~/.hermes/skills/konten-threads/scripts/jalankan render_visual \
   --kategori lokal --judul "Mendoan *naik kelas*" --isi "Uji visual" --out ~/uji.png
 ```
 
@@ -105,62 +121,66 @@ Uji:
 2. Tambahkan izin `threads_basic`, `threads_content_publish`, dan `threads_manage_insights` (untuk laporan mingguan).
 3. Di **App roles → Roles**, tambahkan akun Threads Anda sebagai *Threads Tester*, lalu terima undangannya di aplikasi Threads (Settings → Account → Website permissions).
 4. Pakai **User Token Generator** di dashboard aplikasi untuk membuat token, lalu tukar ke **long-lived token** (berlaku 60 hari dan bisa diperpanjang).
-5. Isi `~/.openclaw/.env` sesuai `env.example`, lalu cek:
+5. Isi `~/.hermes/.env` sesuai `env.example`, lalu cek:
    ```bash
-   ~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_threads --cek
+   ~/.hermes/skills/konten-threads/scripts/jalankan post_threads --cek
    ```
    Perintah ini juga menampilkan `THREADS_USER_ID` yang benar.
 6. Daftar gratis di api.imgbb.com untuk `IMGBB_API_KEY` (tempat gambar di-hosting agar bisa diambil Threads).
 
 ### 4. Pastikan agen boleh menjalankan perintah
-Skill ini menjalankan `scripts/jalankan` (Python dari venv) dan `openclaw message send`. Pastikan tool **exec** aktif untuk agen utama (lihat `openclaw approvals` / pengaturan tools). Model utama sebaiknya Claude, mis.:
-```bash
-openclaw config set agents.defaults.model.primary "anthropic/claude-sonnet-4-6"
-```
-(gunakan model Claude terbaru yang tersedia di akun Anda).
+Skill ini menjalankan `scripts/jalankan` (Python dari venv) dan `hermes send`. Pastikan toolset **terminal** aktif
+untuk agen (lihat `hermes tools`) dan perintah itu tidak menunggu persetujuan manual, karena job cron berjalan tanpa
+orang yang bisa menyetujui. Model utama sebaiknya Claude: pilih lewat `hermes model` (gunakan model Claude terbaru
+yang tersedia di akun Anda).
 
 ### 4b. Telegram — penerima semua laporan
 
 1. Buat bot lewat **@BotFather** di Telegram (`/newbot`), simpan token bot-nya.
-2. Hubungkan ke OpenClaw sebagai channel Telegram (token bot di konfigurasi OpenClaw, lihat dokumentasi OpenClaw
-   "channels → telegram"), lalu `openclaw gateway restart`.
-3. Kirim pesan apa saja ke bot dari akun Telegram Anda; bila OpenClaw meminta *pairing*, setujui.
+2. Hubungkan ke Hermes: isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_ALLOWED_USERS` (user id Telegram Anda) di
+   `~/.hermes/.env` (lihat dokumentasi Hermes "Messaging → Telegram"), lalu `hermes gateway restart`.
+3. Kirim pesan apa saja ke bot dari akun Telegram Anda; bila Hermes meminta *pairing*, setujui.
 4. Cari **chat id** Anda: buka `https://api.telegram.org/bot<TOKEN>/getUpdates` setelah mengirim pesan ke bot
-   (angka di `"chat":{"id":…}`), atau lihat log gateway OpenClaw.
-5. Isi `~/.openclaw/.env`: `THREADS_TELEGRAM=<chat id>`, lalu uji:
-   `openclaw message send --channel telegram --target <chat id> --message "tes laporan"`.
+   (angka di `"chat":{"id":…}`), atau lihat log gateway Hermes (`~/.hermes/logs/`).
+5. Isi `~/.hermes/.env`: `THREADS_TELEGRAM=<chat id>`, lalu uji:
+   `hermes send --to telegram:<chat id> "tes laporan"`.
 6. `pasang.sh` dan `cron-setup.sh` menolak berjalan bila `THREADS_TELEGRAM` belum diisi. Setelah diisi, deploy lalu
    reset cron agar semua job melapor ke Telegram.
 
 ### 5. WhatsApp — sudah sesuai
-Pastikan `allowFrom` OpenClaw memuat nomor pemilik (`THREADS_PEMILIK`). Skill hanya menerima perintah konten dari nomor itu; nomor lain di allowlist tetap bisa chat biasa.
-Setiap nomor di `allowFrom` (termasuk pemilik) juga menerima sapa pagi pukul 07.00 (lihat *Sapa pagi WhatsApp*).
+Tautkan nomor bot dengan `hermes whatsapp` (QR). Pastikan `WHATSAPP_ALLOWED_USERS` di `~/.hermes/.env` memuat nomor
+pemilik (`THREADS_PEMILIK`, ditulis tanpa `+`, mis. `62812xxxxxxx`; beberapa nomor dipisah koma). Skill hanya menerima
+perintah konten dari nomor pemilik; nomor lain di allowlist tetap bisa chat biasa.
+Setiap nomor di `WHATSAPP_ALLOWED_USERS` (termasuk pemilik) juga menerima sapa pagi pukul 07.00 (lihat *Sapa pagi WhatsApp*).
 
 ### 5b. Trigger manual "threads"
 Sudah dipasang oleh `pasang.sh` (langkah 1): isi `AGENTS-tambahan.md`, dengan nomor pemilik terisi, ditambahkan ke
-akhir `~/.openclaw/workspace/AGENTS.md` sehingga agen selalu memakai skill ini setiap kali menerima kata "threads".
+akhir `~/.hermes/SOUL.md` sehingga agen selalu memakai skill ini setiap kali menerima kata "threads".
 
 ### 6. Daftarkan cron
 ```bash
 bash cron-setup.sh
-openclaw gateway restart
+hermes gateway restart
 ```
+Job cron Hermes dijalankan oleh gateway, jadi gateway harus selalu hidup (`hermes gateway install` memasangnya
+sebagai layanan). Setiap job memuat skill `konten-threads` dan mengirim balasan akhirnya ke Telegram
+(`--deliver telegram:<THREADS_TELEGRAM>`).
 
 ### 7. Uji coba
 ```bash
-openclaw cron list
-openclaw cron run <id "Threads buat jam08">     # konten jam08 dibuat & disetujui, tanpa pesan WA
-~/.openclaw/workspace/skills/konten-threads/scripts/jalankan antrian status
+hermes cron list
+hermes cron run "Threads buat jam08"     # konten jam08 dibuat & disetujui, tanpa pesan WA (pada tick berikutnya)
+~/.hermes/skills/konten-threads/scripts/jalankan antrian status
 ```
 Uji posting Instagram tanpa benar-benar memposting (perlu konten `jam08` yang sudah disetujui):
 ```bash
-~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_instagram --dari jam08 --dry-run
+~/.hermes/skills/konten-threads/scripts/jalankan post_instagram --dari jam08 --dry-run
 ```
 (`post_threads --slot jam08` kini selalu keluar dengan kode 2, "nonaktif di Threads".)
 
 Cek penerima sapa pagi tanpa mengirim apa pun:
 ```bash
-~/.openclaw/workspace/skills/konten-threads/scripts/jalankan sapa --dry-run
+~/.hermes/skills/konten-threads/scripts/jalankan sapa --dry-run
 ```
 
 ## Perintah via WhatsApp (dari nomor pemilik)
@@ -348,17 +368,18 @@ lalu **6 job** didaftarkan ulang:
 
 Nama job tetap diawali "Threads " agar `reset` bisa menghapusnya (termasuk "Threads sapa pagi", walau isinya
 WhatsApp). Job buat dan instagram sebuah slot hanya didaftarkan
-bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `~/.openclaw/.env`; bila tidak, keduanya dilewati dan
+bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `~/.hermes/.env`; bila tidak, keduanya dilewati dan
 nama variabel yang kurang dicetak (tanpa IG: 2 job, laporan dan sapa pagi). Sebelumnya 5 job (tanpa sapa pagi), sebelum itu
 11 job (5 buat + 5 instagram + 1), dan sebelum itu lagi
 17 job (bisnis 7 buat + 7 posting, Instagram 2, laporan 1). Bila akun diaktifkan lagi di Threads: hanya `bisnis` =
-18 job (7 buat + 7 posting + 2 instagram cross-post + laporan + sapa pagi), kedua akun = 42. Job bawaan OpenClaw (Heartbeat, memory) tidak disentuh.
+18 job (7 buat + 7 posting + 2 instagram cross-post + laporan + sapa pagi), kedua akun = 42. Job cron Hermes lain (yang namanya tidak diawali "Threads ") tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
   dipasang dulu, kemudian cron di-reset; ringkasannya tampil di halaman run.
 - **Dari server:** `bash cron-setup.sh reset` (di folder repo).
 
-Cek hasilnya dengan `openclaw cron list`. `bash cron-setup.sh` tanpa `reset` hanya menambah job, jadi jangan dijalankan
+Cek hasilnya dengan `hermes cron list`. (`reset` membaca id job dari `~/.hermes/cron/jobs.json`, karena
+`hermes cron list` tidak punya keluaran JSON, lalu menghapusnya dengan `hermes cron remove <id>`.) `bash cron-setup.sh` tanpa `reset` hanya menambah job, jadi jangan dijalankan
 di server yang sudah punya job Threads (job akan dobel).
 
 ## Laporan mingguan
@@ -380,19 +401,19 @@ per jam posting (dibulatkan ke jam terdekat), jadi terlihat slot mana yang palin
   Interaksi = like + reply + repost + quote + share; metrik sebuah utas diambil dari postingan pertamanya.
 - **Follower:** API hanya memberi jumlah saat ini, jadi laporan pertama mencatat titik awal; penambahan tampil mulai
   laporan berikutnya. Catat titik awal lebih cepat: `jalankan laporan snapshot`.
-- **Disimpan** di `~/.openclaw/workspace/konten-threads/laporan/`: `laporan.db` (SQLite: postingan, metrik per
+- **Disimpan** di `~/.hermes/konten-threads/laporan/`: `laporan.db` (SQLite: postingan, metrik per
   pengambilan, follower, laporan + saran), `<akun>/<YYYY-Www>.json` dan `.md`, serta `pelajaran.md`
   (4 laporan terakhir + tren 8 minggu per akun). Agen membacanya (`jalankan laporan ringkas --akun …`) sebelum
   membuat konten.
 - **Syarat:** token setiap akun punya izin `threads_manage_insights`. Token lama belum punya: tambahkan izinnya di
-  aplikasi Meta, buat token baru untuk tiap akun, isi `~/.openclaw/.env`, lalu `openclaw gateway restart`.
+  aplikasi Meta, buat token baru untuk tiap akun, isi `~/.hermes/.env`, lalu `hermes gateway restart`.
 - **Job laporan belum ada di server?** Jalankan reset cron (lihat *Hapus semua cron job Threads dan daftarkan
   ulang*); job laporan ikut didaftarkan.
 
 ## Sapa pagi WhatsApp
 
-Setiap hari pukul **07.00 WIB** job **"Threads sapa pagi"** (isolated, light context) menjalankan `jalankan sapa`
-sekali. Skrip itu mengirim teks persis ini ke setiap nomor di allowlist WhatsApp OpenClaw:
+Setiap hari pukul **07.00 WIB** job **"Threads sapa pagi"** (tanpa skill konten) menjalankan `jalankan sapa`
+sekali. Skrip itu mengirim teks persis ini ke setiap nomor di allowlist WhatsApp Hermes:
 
 ```
 [LANTIP] Selamat pagi, ada yang bisa dibantu
@@ -401,16 +422,17 @@ sekali. Skrip itu mengirim teks persis ini ke setiap nomor di allowlist WhatsApp
 Satu baris ringkasan dikirim ke Telegram (`THREADS_TELEGRAM`), mis.
 `🌅 Sapa pagi: 3 terkirim, 0 sudah hari ini, 1 entri dilewati, 1 gagal (+62*******5678: <alasan>)`.
 
-- **Penerima** = `channels.whatsapp.allowFrom`, dibaca ulang setiap pagi lewat
-  `openclaw config get channels.whatsapp.allowFrom --json`. Entri `*`, id grup (`…@g.us`), entri kosong, dan yang
-  bukan nomor internasional (`+` dan 9–15 angka; spasi, `-`, `.`, `()`, awalan `whatsapp:` dan `00` dirapikan)
-  dilewati; nomor ganda dikirimi sekali. Pengiriman lewat `openclaw message send --channel whatsapp`, dengan jeda
-  2 detik antar-nomor.
-- **Mengubah penerima:** ubah `allowFrom` (mis. `openclaw config set channels.whatsapp.allowFrom …` atau edit
-  konfigurasi OpenClaw). Berlaku mulai pagi berikutnya; **tidak perlu reset cron**. Ingat bahwa `allowFrom` juga
-  menentukan siapa yang boleh chat dengan bot.
+- **Penerima** = `WHATSAPP_ALLOWED_USERS` (dipisah koma), dibaca ulang setiap pagi dari environment atau
+  `~/.hermes/.env`. Entri `*`, id grup (`…@g.us`), entri kosong, dan yang bukan nomor internasional (9–15 angka
+  berkode negara, dengan atau tanpa `+`; spasi, `-`, `.`, `()`, awalan `whatsapp:`, akhiran `@s.whatsapp.net` dan
+  awalan `00` dirapikan) dilewati; nomor ganda dikirimi sekali. Pengiriman lewat
+  `hermes send --to whatsapp:<nomor>@s.whatsapp.net`, dengan jeda 2 detik antar-nomor; bridge WhatsApp gateway
+  harus hidup.
+- **Mengubah penerima:** ubah `WHATSAPP_ALLOWED_USERS` di `~/.hermes/.env`, lalu `hermes gateway restart`. Berlaku
+  mulai pagi berikutnya; **tidak perlu reset cron**. Ingat bahwa daftar ini juga menentukan siapa yang boleh chat
+  dengan bot.
 - **Tidak ada sapa ganda:** nomor yang terkirim dicatat di
-  `~/.openclaw/workspace/konten-threads/sapa/YYYY-MM-DD.json` setelah tiap kiriman, di bawah kunci file per hari.
+  `~/.hermes/konten-threads/sapa/YYYY-MM-DD.json` setelah tiap kiriman, di bawah kunci file per hari.
   Run kedua di hari yang sama (job dobel, jalankan ulang manual) hanya mengirim ke nomor yang belum tercatat,
   jadi menjalankan ulang setelah sebagian gagal hanya mengulang nomor yang gagal. Log ini hanya ada di server.
 - **Nomor disamarkan:** keluaran skrip (termasuk pesan galat) hanya menampilkan 4 angka terakhir, mis.
@@ -423,12 +445,12 @@ Satu baris ringkasan dikirim ke Telegram (`THREADS_TELEGRAM`), mis.
   hanya dari nomor pemilik. Pemilik bisa meminta `sapa pagi sekarang` untuk menjalankannya sekali di luar jadwal.
 
 > ⚠️ **Risiko spam/blokir WhatsApp.** Pesan harian yang tidak diminta bisa dilaporkan sebagai spam, dan WhatsApp bisa
-> membatasi atau memblokir nomor bot (yang juga dipakai untuk perintah ke OpenClaw). Jaga daftar tetap kecil, isi hanya
+> membatasi atau memblokir nomor bot (yang juga dipakai untuk perintah ke Hermes). Jaga daftar tetap kecil, isi hanya
 > nomor orang yang sudah setuju menerima sapa ini, dan hapus nomor yang tidak lagi ingin menerimanya.
 
 **Setelah merge**, jalankan sekali **Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**, lalu
-cek di server: `jalankan sapa --dry-run` dan `openclaw cron list | grep -c "Threads sapa pagi"` (harus 1). Uji kirim
-sungguhan sekali bila perlu: `openclaw cron run <id "Threads sapa pagi">`.
+cek di server: `jalankan sapa --dry-run` dan `hermes cron list | grep -c "Threads sapa pagi"` (harus 1). Uji kirim
+sungguhan sekali bila perlu: `hermes cron run "Threads sapa pagi"`.
 
 ## Instagram @lantip.ai.id (satu-satunya kanal yang berjalan)
 
@@ -463,11 +485,11 @@ dipublikasikan.
 2. Meta app dengan use case **Instagram API** → *API setup with Unified login* → **2. Generate access tokens** →
    Add account (lantip.ai.id, sebagai Instagram Tester) → **Generate token**. Langkah 1 (configuration) tidak perlu.
    Token diawali `EAA…`, jadi API-nya `graph.facebook.com` (bukan graph.instagram.com).
-3. Isi `~/.openclaw/.env`: `IG_USER_ID_BISNIS` (angka di bawah nama akun, mis. 17841…) dan `IG_ACCESS_TOKEN_BISNIS`.
-4. Cek: `~/.openclaw/workspace/skills/konten-threads/scripts/jalankan post_instagram --cek --akun bisnis`
+3. Isi `~/.hermes/.env`: `IG_USER_ID_BISNIS` (angka di bawah nama akun, mis. 17841…) dan `IG_ACCESS_TOKEN_BISNIS`.
+4. Cek: `~/.hermes/skills/konten-threads/scripts/jalankan post_instagram --cek --akun bisnis`
    (akun, kuota 100 posting/24 jam, masa berlaku token, izin).
 5. Uji tanpa posting: `jalankan post_instagram --dari jam08 --dry-run` (perlu konten `jam08` hari ini yang
-   `disetujui`; slide di `~/.openclaw/workspace/konten-threads/instagram/<tanggal>_jam08/`). `--akun` bawaannya
+   `disetujui`; slide di `~/.hermes/konten-threads/instagram/<tanggal>_jam08/`). `--akun` bawaannya
    `antrian.AKUN_IG` (`bisnis`).
 6. Reset cron (**Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**): job "Threads buat" dan
    "Threads instagram" tiap slot hanya didaftarkan bila kedua variabel IG di atas sudah terisi (6 job; tanpa IG
@@ -486,29 +508,32 @@ suka, komentar, disimpan, dibagikan, dan 3 postingan dengan reach tertinggi (tan
 ## Deploy otomatis (GitHub Actions)
 
 Setiap push ke `main` yang mengubah `skills/`, `pasang.sh` atau `AGENTS-tambahan.md` menjalankan
-`.github/workflows/deploy.yml` di server OpenClaw: memeriksa skrip, **mengosongkan
-`~/.openclaw/workspace/skills/`** (contoh gaya yang tersimpan dari WhatsApp tetap dipertahankan), memasang skill
-(`pasang.sh`, yaitu salin `skills/konten-threads` ke `~/.openclaw/workspace/skills/`), `chmod +x` skrip, lalu
-`openclaw gateway restart`.
+`.github/workflows/deploy.yml` di server Hermes: memeriksa skrip, memasang skill (`pasang.sh`: mengganti
+`~/.hermes/skills/konten-threads` dengan salinan repo, contoh gaya yang tersimpan dari WhatsApp tetap dipertahankan),
+`chmod +x` skrip, lalu `hermes gateway restart`. Hanya folder `konten-threads` yang diganti; skill bawaan Hermes dan
+skill lain di `~/.hermes/skills/` tidak disentuh. Bisa juga dijalankan manual dari tab **Actions → Deploy
+konten-threads → Run workflow**.
 
-> ⚠️ Karena folder `skills/` dikosongkan setiap deploy, skill lain yang dipasang manual di server ikut terhapus.
-> Simpan skill lain di repo ini juga, atau pasang di luar folder `skills/` itu. Bisa juga dijalankan manual dari tab **Actions → Deploy konten-threads → Run workflow**.
+> Tanpa terminal, `hermes gateway restart` menolak berjalan bila gateway sedang menjalankan obrolan atau job cron
+> (workflow sengaja tidak memakai `--yes`, agar posting yang sedang berjalan tidak terpotong). Workflow lalu gagal
+> dengan pesan jelas; skill sudah tersalin, cukup jalankan ulang workflow beberapa menit kemudian.
 
-Workflow ini berjalan **di server itu sendiri**, lewat self-hosted runner. Pasang sekali, sebagai user `openclaw`:
+Workflow ini berjalan **di server itu sendiri**, lewat self-hosted runner. Pasang sekali, sebagai user yang menjalankan
+Hermes (pemilik `~/.hermes`):
 1. GitHub → repo ini → **Settings → Actions → Runners → New self-hosted runner** (Linux), ikuti perintahnya
-   di folder mis. `~/actions-runner`. Saat `config.sh` menanyakan label, tambahkan **`contabo-2-openclaw`**.
-2. Jalankan sebagai layanan: `sudo ./svc.sh install openclaw && sudo ./svc.sh start`.
-3. Pastikan `openclaw` ada di PATH runner: jika `command -v openclaw` menunjuk ke folder di luar PATH
+   di folder mis. `~/actions-runner`. Saat `config.sh` menanyakan label, tambahkan **`contabo-2-hermes`**.
+2. Jalankan sebagai layanan: `sudo ./svc.sh install <user> && sudo ./svc.sh start`.
+3. Pastikan `hermes` ada di PATH runner: jika `command -v hermes` menunjuk ke folder di luar PATH
    standar, tambahkan folder itu ke `~/actions-runner/.path`, lalu `sudo ./svc.sh stop && sudo ./svc.sh start`.
 
-`THREADS_PEMILIK` tetap harus ada di `~/.openclaw/.env` — workflow berhenti dengan pesan jelas jika belum.
+`THREADS_PEMILIK` tetap harus ada di `~/.hermes/.env` — workflow berhenti dengan pesan jelas jika belum.
 Push tidak menyentuh cron. Untuk menghapus semua job Threads dan mendaftarkannya ulang, jalankan workflow secara manual
 dengan **reset_cron** dicentang (lihat *Hapus semua cron job Threads dan daftarkan ulang*).
 
 ### Hapus gambar harian
 
 `.github/workflows/hapus-gambar.yml` berjalan setiap hari pukul **23.00 WIB** (cron GitHub `0 16 * * *`, UTC) di
-runner yang sama dan menghapus semua isi `~/.openclaw/workspace/konten-threads/gambar/` (PNG dan file `.akun`).
+runner yang sama dan menghapus semua isi `~/.hermes/konten-threads/gambar/` (PNG dan file `.akun`).
 Jam itu sesudah posting terakhir (Instagram 19.00) dan sebelum konten pertama dibuat (09.00), jadi gambar slot terjadwal tidak
 ikut terhapus sebelum tayang; gambar yang sudah diposting sudah tersimpan di imgbb/Threads. Sebelum menghapus,
 workflow mencetak daftar file (waktu ubah, ukuran, nama) ke log dan ke ringkasan run, beserta jumlahnya. Bisa juga dijalankan manual: **Actions → Hapus gambar konten-threads → Run workflow**.
@@ -528,14 +553,14 @@ tiap akun ditandai jam terjadwalnya, dan ada peringatan bila akun berjadwal belu
 **Menambah akun** (mis. `bisnis`):
 1. Di aplikasi Meta yang sama, tambahkan akun Threads itu sebagai *Threads Tester* (langkah 3 di atas), terima
    undangannya dari akun tersebut, lalu buat long-lived token untuknya.
-2. Tambahkan ke `~/.openclaw/.env` (lihat `env.example`):
+2. Tambahkan ke `~/.hermes/.env` (lihat `env.example`):
    ```bash
    THREADS_USER_ID_BISNIS=...
    THREADS_ACCESS_TOKEN_BISNIS=...
    THREADS_HANDLE_BISNIS=@akunbisnis
    ```
 3. Cek: `jalankan post_threads --cek --akun bisnis`, lalu `jalankan post_threads --daftar-akun`.
-4. `openclaw gateway restart`.
+4. `hermes gateway restart`.
 
 **Memakai**: sebut akunnya di pesan pemicu, mis. `threads @bisnis teknologi pendek` atau `threads akun bisnis …`.
 Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` nonaktif (`antrian.AKUN_MANUAL`;
@@ -548,15 +573,15 @@ Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` n
 ## Perawatan
 - **Token Threads** berlaku 60 hari, per akun. Perpanjang tiap bulan dengan `jalankan post_threads --refresh-token`
   (akun lain: `--refresh-token --akun bisnis`), atau tambahkan cron bulanan untuk itu.
-- Riwayat & antrian: `~/.openclaw/workspace/konten-threads/antrian/` (satu file JSON per hari).
+- Riwayat & antrian: `~/.hermes/konten-threads/antrian/` (satu file JSON per hari).
 - **Anti posting ganda**: `post_threads` mengunci slot (`memposting`) sebelum memanggil API, jadi slot yang sama
   tidak pernah terposting dua kali walau perintahnya dijalankan ulang atau job cron-nya dobel. Jika posting terhenti
   setelah sebagian utas terbit, statusnya `gagal` dan tidak diulang otomatis: cek di Threads, lalu balas `OK <kode> 1`
   untuk posting ulang. Instagram memakai kunci yang sama (`ig.status = memposting`, lihat *Instagram*). Cek job
-  dobel: `openclaw cron list | grep -c "Threads instagram"` harus 2, `grep -c "Threads sapa pagi"` harus 1, dan
+  dobel: `hermes cron list | grep -c "Threads instagram"` harus 2, `grep -c "Threads sapa pagi"` harus 1, dan
   `grep -c "Threads posting"` harus 0 (total job Threads 6).
-- Log sapa pagi: `~/.openclaw/workspace/konten-threads/sapa/` (satu file JSON per hari; tidak tersentuh deploy).
-- Laporan: `~/.openclaw/workspace/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama workspace).
+- Log sapa pagi: `~/.hermes/konten-threads/sapa/` (satu file JSON per hari; tidak tersentuh deploy).
+- Laporan: `~/.hermes/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama `~/.hermes`).
 - Ubah gaya tulisan di `referensi/gaya-bahasa.md`, sumber di `referensi/sumber-tren.md`, warna/desain di `templates/visual.html`
   (tata letak) dan `scripts/render_visual.py` (palet & font), arah seni desain bebas di `referensi/desain-bebas.md`.
 - Visual otomatis bervariasi: `render_visual` memilih tata letak (kartu, poster, split, catatan, gelap, bingkai, majalah),
@@ -567,7 +592,7 @@ Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` n
 ## Pengembangan & uji
 
 Uji ada di `tests/` (pytest + Hypothesis), dijalankan di mesin pengembang, bukan di server. Uji memakai folder
-antrian sementara (`KONTEN_DATA_DIR`), tidak membaca `~/.openclaw/.env`, dan semua panggilan Threads/Instagram/imgbb
+antrian sementara (`KONTEN_DATA_DIR`), tidak membaca `~/.hermes/.env`, dan semua panggilan Threads/Instagram/imgbb
 diganti stub, jadi tidak ada yang terposting.
 
 ```bash

@@ -32,7 +32,7 @@ bila utama nonaktif). Akun di NONAKTIF tidak didaftarkan ke cron Threads dan tid
 ke Threads, kecuali slot sumber JADWAL_IG-nya (slot IG saja): disimpan `disetujui`, diposting hanya ke Instagram.
 Slot yang status Instagram-nya memposting/terposting/gagal tidak bisa ditimpa, direvisi, atau dilewati.
 
-Lokasi data: $KONTEN_DATA_DIR atau ~/.openclaw/workspace/konten-threads/antrian
+Lokasi data: $KONTEN_DATA_DIR atau ~/.hermes/konten-threads/antrian
 """
 import argparse
 import contextlib
@@ -240,11 +240,11 @@ def akun_slot(s: dict) -> str:
     return (s or {}).get("akun") or AKUN_UTAMA
 
 
-ENV_FILE = Path(os.path.expanduser("~/.openclaw/.env"))
+ENV_FILE = Path(os.path.expanduser("~/.hermes/.env"))
 
 
 def muat_env() -> None:
-    """Isi os.environ dari ~/.openclaw/.env (yang sudah ada di environment menang)."""
+    """Isi os.environ dari ~/.hermes/.env (yang sudah ada di environment menang)."""
     if ENV_FILE.exists():
         for baris in ENV_FILE.read_text().splitlines():
             baris = baris.strip()
@@ -263,7 +263,7 @@ def handle_akun(akun: str) -> str:
     nama = "THREADS_HANDLE" if akun == AKUN_UTAMA else f"THREADS_HANDLE_{akun.upper()}"
     h = os.environ.get(nama, "").strip() or HANDLE_BAWAAN.get(akun, "")
     if not h:
-        sys.exit(f"Handle akun {akun} tidak diketahui: isi {nama} di ~/.openclaw/.env")
+        sys.exit(f"Handle akun {akun} tidak diketahui: isi {nama} di ~/.hermes/.env")
     return h if h.startswith("@") else "@" + h
 
 
@@ -300,7 +300,7 @@ DALIL = re.compile(
     r"|ﷺ|ﷻ|\bRasulullah\b|\bNabi\s+(?:Muhammad\s+)?(?:SAW|bersabda)\b|\bsabda\b|\bberfirman\b"
     r"|\bhadit?s\b|\bal-?qur'?an\b|\bsurah\b|\bayat\b", re.I)
 DATA = Path(os.path.expanduser(os.environ.get(
-    "KONTEN_DATA_DIR", "~/.openclaw/workspace/konten-threads/antrian")))
+    "KONTEN_DATA_DIR", "~/.hermes/konten-threads/antrian")))
 
 
 def hari_ini() -> str:

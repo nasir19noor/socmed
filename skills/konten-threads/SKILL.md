@@ -1,17 +1,12 @@
 ---
 name: konten-threads
 description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting 2× sehari hanya ke Instagram (10.00 Deep Dive, 19.00 Kisah Nyata) (cron Mode 6 + Mode 7, tanpa usulan), plus sapa pagi WhatsApp 07.00 ke nomor allowlist (cron Mode 8). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.22.0
+version: 1.23.0
+platforms: [linux]
 metadata:
-  openclaw:
-    requires:
-      bins:
-        - bash
-      env:
-        - THREADS_USER_ID
-        - THREADS_ACCESS_TOKEN
-        - IMGBB_API_KEY
-    primaryEnv: THREADS_ACCESS_TOKEN
+  hermes:
+    tags: [threads, instagram, konten, whatsapp, telegram]
+    category: social-media
 ---
 
 # Konten Threads — Asisten Konten Otomatis
@@ -23,13 +18,14 @@ Semua konten **berbahasa Indonesia**. Pemilik di WhatsApp: **{{PEMILIK}}**.
 balasan singkatnya). **Semua laporan hanya ke Telegram `{{TELEGRAM}}`**: tautan/hasil setiap posting (Threads maupun
 Instagram, terjadwal maupun manual), error posting/pembuatan konten, dan laporan mingguan. Jangan mengirim laporan
 ke WhatsApp. Satu-satunya pesan otomatis ke WhatsApp adalah sapa pagi (Mode 8), dan itu dikirim oleh skrip, bukan
-olehmu. Balasan akhir job cron otomatis terkirim ke Telegram; di luar cron kirim laporan dengan:
+olehmu. Balasan akhir job cron otomatis terkirim ke Telegram (`--deliver telegram:{{TELEGRAM}}`); di luar cron
+kirim laporan dengan:
 ```bash
-openclaw message send --channel telegram --target {{TELEGRAM}} --message "<laporan>"
+hermes send --to telegram:{{TELEGRAM}} "<laporan>"
 ```
 
-Folder skill ini: `{SKILL_DIR}` = `~/.openclaw/workspace/skills/konten-threads`
-Data antrian: `~/.openclaw/workspace/konten-threads/` (dibuat otomatis oleh skrip).
+Folder skill ini: `{SKILL_DIR}` = `~/.hermes/skills/konten-threads`
+Data antrian: `~/.hermes/konten-threads/` (dibuat otomatis oleh skrip).
 
 ## Jadwal, tema & slot
 
@@ -244,7 +240,7 @@ Akun diambil dari permintaan atau slotnya (`jam…` = bisnis, `u…` = utama).
      --isi "Satu kalimat pendukung / poin utama" \
      --label "Label kecil, mis. PURWOKERTO · TREN HARI INI" \
      --slot <slot> \
-     --out ~/.openclaw/workspace/konten-threads/gambar/<tanggal>-<slot>-<n>.png
+     --out ~/.hermes/konten-threads/gambar/<tanggal>-<slot>-<n>.png
    ```
    Untuk utas daftar/tips boleh pakai `--poin "poin 1|poin 2|poin 3"` (maks 4 poin); untuk statistik bersumber
    `--angka "73%"`. **Watermark** (handle di gambar) harus akun yang memposting: selalu beri `--slot <slot>` pada
@@ -264,10 +260,11 @@ Akun diambil dari permintaan atau slotnya (`jam…` = bisnis, `u…` = utama).
    Skrip memvalidasi panjang tiap postingan; jika ada yang terlalu panjang, perbaiki lalu simpan ulang.
 6. **Kirim ke WhatsApp** pemilik — satu pesan per opsi, gambar dilampirkan, urut per slot:
    ```bash
-   openclaw message send --channel whatsapp --target {{PEMILIK}} \
-     --media /path/ke/gambar.png --message "<teks usulan>"
+   hermes send --to whatsapp:{{PEMILIK_WA}}@s.whatsapp.net --file /path/ke/gambar.png
+   hermes send --to whatsapp:{{PEMILIK_WA}}@s.whatsapp.net "<teks usulan>"
    ```
-   (Jika tersedia, boleh memakai tool pengiriman pesan bawaan OpenClaw dengan lampiran media sebagai ganti CLI.)
+   (Jika kamu sedang membalas pemilik di percakapan WhatsApp, boleh langsung membalas di sana dengan gambar
+   terlampir sebagai ganti CLI.)
    Format teks usulan:
    ```
    🗓️ Usulan <kode> untuk @handle (posting HH.00 WIB) — Opsi N/2
@@ -421,8 +418,8 @@ Aturan menafsirkan jawaban:
   topik = tren hari ini, format = pendek, gambar = desain bebas, waktu = langsung, nada = santai.
 - Jika pemilik membalas `threads cepat` / `terserah` → langsung pakai semua default.
 - "batal" kapan saja → hentikan, balas "Oke, dibatalkan."
-- Jawaban 3d (foto sendiri): minta pemilik mengirim fotonya; simpan path file lampiran yang diterima OpenClaw
-  (salin ke `~/.openclaw/workspace/konten-threads/gambar/<tanggal>-<slot>-foto.jpg`) dan pakai sebagai `gambar` untuk semua opsi.
+- Jawaban 3d (foto sendiri): minta pemilik mengirim fotonya; simpan path file lampiran yang diterima Hermes
+  (salin ke `~/.hermes/konten-threads/gambar/<tanggal>-<slot>-foto.jpg`) dan pakai sebagai `gambar` untuk semua opsi.
   Jangan memakai foto yang memperlihatkan wajah orang lain tanpa konfirmasi pemilik.
 
 Konfirmasi singkat sebelum bekerja, mis.: "Oke: Buku · pendek · kutipan · posting langsung setelah OK · ke @saya.bisnis. Aku riset dulu ya ⏳"
@@ -452,14 +449,16 @@ Konfirmasi singkat sebelum bekerja, mis.: "Oke: Buku · pendek · kutipan · pos
 ### Langkah C — Setelah pemilik membalas OK n
 - `{SKILL_DIR}/scripts/jalankan antrian setujui --slot manualN --opsi n`
 - Waktu **langsung** → segera jalankan `{SKILL_DIR}/scripts/jalankan post_threads --slot manualN` (skrip memposting ke
-  akun yang tercatat di slot itu), kirim tautannya ke **Telegram** (`openclaw message send --channel telegram --target
-  {{TELEGRAM}} ...`), lalu balas singkat di WhatsApp: "✅ Sudah diposting, tautannya di Telegram."
-- Waktu **jam tertentu** (WIB) → buat cron sekali jalan. Ubah ke UTC (WIB − 7 jam), pastikan waktunya di masa depan:
+  akun yang tercatat di slot itu), kirim tautannya ke **Telegram** (`hermes send --to telegram:{{TELEGRAM}}
+  "..."`), lalu balas singkat di WhatsApp: "✅ Sudah diposting, tautannya di Telegram."
+- Waktu **jam tertentu** (WIB) → buat cron sekali jalan (stempel waktu tanpa zona dibaca dalam `--timezone`, jadi
+  tulis jam WIB apa adanya, tanpa diubah ke UTC; job sekali jalan otomatis selesai setelah berjalan). Pastikan
+  waktunya di masa depan:
   ```bash
-  openclaw cron add --name "Threads posting manualN <tanggal>" --at "<YYYY-MM-DDTHH:MM:00Z>" \
-    --session isolated --light-context --delete-after-run \
-    --message "Jalankan skill konten-threads Mode 3: {SKILL_DIR}/scripts/jalankan post_threads --slot manualN --tanggal <YYYY-MM-DD> . Laporkan hasilnya singkat." \
-    --announce --channel telegram --to "{{TELEGRAM}}"
+  hermes cron create "<YYYY-MM-DDTHH:MM:00>" \
+    "Jalankan skill konten-threads Mode 3: {SKILL_DIR}/scripts/jalankan post_threads --slot manualN --tanggal <YYYY-MM-DD> . Laporkan hasilnya singkat." \
+    --name "Threads posting manualN <tanggal>" --timezone Asia/Jakarta --skill konten-threads \
+    --deliver "telegram:{{TELEGRAM}}"
   ```
   Balas: "✅ Opsi n dijadwalkan posting jam HH.MM WIB ke @handle."
 - Revisi/batal mengikuti Mode 2 (gunakan slot `manualN`).
@@ -494,7 +493,7 @@ untuk blok Threads berlaku lagi bila suatu akun aktif di Threads.
    3. ...
    ```
    ```bash
-   openclaw message send --channel telegram --target {{TELEGRAM}} --message "<laporan + saran>"
+   hermes send --to telegram:{{TELEGRAM}} "<laporan + saran>"
    ```
 4. Simpan saran sebagai acuan utas berikutnya (teks saran lewat stdin):
    ```bash
@@ -626,9 +625,9 @@ usulan. Ada dua jenis slot, dibedakan otomatis oleh skrip:
 ## Mode 8 — Sapa pagi (cron "Threads sapa pagi" 07.00 WIB)
 
 Setiap pagi skrip `sapa` mengirim teks persis `[LANTIP] Selamat pagi, ada yang bisa dibantu` lewat WhatsApp ke
-setiap nomor di `channels.whatsapp.allowFrom` (dibaca dari konfigurasi OpenClaw setiap kali jalan). Entri `*`, id
+setiap nomor di allowlist WhatsApp Hermes `WHATSAPP_ALLOWED_USERS` (dibaca dari `~/.hermes/.env` setiap kali jalan). Entri `*`, id
 grup, dan nomor ganda dilewati; antar-kiriman ada jeda 2 detik. Nomor yang sudah disapa dicatat di
-`~/.openclaw/workspace/konten-threads/sapa/YYYY-MM-DD.json`, jadi tidak ada yang disapa dua kali dalam sehari.
+`~/.hermes/konten-threads/sapa/YYYY-MM-DD.json`, jadi tidak ada yang disapa dua kali dalam sehari.
 Job ini **tidak menjalankan mode konten apa pun** (tidak riset, tidak membuat atau memposting konten).
 
 1. Jalankan perintah dari pesan cron, **sekali**:
@@ -641,7 +640,7 @@ Job ini **tidak menjalankan mode konten apa pun** (tidak riset, tidak membuat at
    - Kode 0: selesai, termasuk "Sapa pagi: tidak ada nomor untuk disapa (…)" dan "0 terkirim, N sudah hari ini".
    - Kode 1: "❌ Sapa pagi: allowlist tidak terbaca (…)" atau semua kiriman gagal (mis. WhatsApp terputus).
      Laporkan apa adanya; jangan mencoba memperbaikinya dengan mengirim sendiri.
-3. **Jangan pernah mengirim sapaan sendiri** dengan `openclaw message send` atau tool pesan, dan jangan mengulang
+3. **Jangan pernah mengirim sapaan sendiri** dengan `hermes send` atau tool pesan, dan jangan mengulang
    nomor satu per satu. Hanya skrip yang mengirim, agar teks, jeda, dan log selalu benar.
 4. **Jangan menjalankan ulang** setelah sebagian gagal kecuali pemilik memintanya. Bila diminta, cukup
    `jalankan sapa` sekali lagi: log mencegah sapaan ganda, jadi run ulang hanya mencoba nomor yang gagal.
@@ -652,12 +651,13 @@ hanya **{{PEMILIK}}** yang boleh menyetujui, merevisi, melewati, atau meminta ko
 
 **Permintaan pemilik** (hanya {{PEMILIK}}; nomor lain ditolak seperti di atas):
 - "sapa pagi sekarang" → `{SKILL_DIR}/scripts/jalankan sapa` **sekali**; kirim baris ringkasannya ke Telegram
-  (`openclaw message send --channel telegram --target {{TELEGRAM}} --message "<ringkasan>"`), lalu balas singkat di
+  (`hermes send --to telegram:{{TELEGRAM}} "<ringkasan>"`), lalu balas singkat di
   WhatsApp: "🌅 Sapa pagi sudah dijalankan, ringkasannya di Telegram."
 - "cek sapa" → `{SKILL_DIR}/scripts/jalankan sapa --dry-run` (hanya mencetak penerima tersamar dan teksnya; tidak
   mengirim, tidak menulis log); kirim hasilnya ke Telegram dan balas singkat di WhatsApp.
-- Daftar penerima diubah di konfigurasi OpenClaw (`channels.whatsapp.allowFrom`, mis. `openclaw config set`);
-  perubahan berlaku pagi berikutnya tanpa reset cron.
+- Daftar penerima diubah di `WHATSAPP_ALLOWED_USERS` di `~/.hermes/.env` (nomor berkode negara tanpa `+`, dipisah
+  koma; `hermes gateway restart` agar Hermes ikut memakainya); sapa pagi memakainya mulai pagi berikutnya tanpa
+  reset cron.
 
 ## Aturan keamanan konten
 

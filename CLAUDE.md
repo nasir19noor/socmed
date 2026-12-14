@@ -6,11 +6,17 @@
 > (`antrian.JADWAL_IG`, see "Instagram" below): 10:00 Deep Dive (`jam08`) and 19:00 Kisah
 > Nyata (`jam16`), both carousels. Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
 > Berita are not published anywhere. A daily 07:00 WhatsApp greeting goes to every
-> number in `channels.whatsapp.allowFrom` (see "Greeting" below). Cron = **6 jobs**. After merging a change
+> number in Hermes's `WHATSAPP_ALLOWED_USERS` (see "Greeting" below). Cron = **6 jobs**. After merging a change
 > like this (including the greeting), the owner runs **Actions → Deploy konten-threads → Run workflow** with
 > **reset_cron** ticked once; a push alone never touches cron, so the old jobs would keep running.
+>
+> **Platform: Hermes Agent** (Nous Research), migrated from OpenClaw. Hermes home = `~/.hermes`
+> (`HERMES_HOME`): secrets in `~/.hermes/.env`, skill in `~/.hermes/skills/konten-threads/`, data
+> in `~/.hermes/konten-threads/`, the "threads" rule in `~/.hermes/SOUL.md`. The one-time
+> migration checklist (stop OpenClaw's jobs first, move `.env`, data and `contoh-postingan.md`,
+> new runner label `contabo-2-hermes`) is at the top of README.md.
 
-Automated Threads content for one personal account, run by an **OpenClaw**
+Automated Threads content for one personal account, run by a **Hermes Agent**
 agent (Claude as the model) that takes the owner's commands over **WhatsApp**
 and sends **every report to Telegram only** (see "Channels" below). The
 agent researches trends, drafts posts in the owner's voice with a rendered
@@ -27,7 +33,7 @@ same change as any code edit** — a stale file is worse than none.
 ## Layout
 
 ```
-skills/konten-threads/          the OpenClaw skill — copied to ~/.openclaw/workspace/skills/
+skills/konten-threads/          the Hermes skill — copied to ~/.hermes/skills/
   SKILL.md                      the agent's instructions: 4 modes, schedule, safety rules
   referensi/sumber-tren.md      where to research trends
   referensi/gaya-bahasa.md      the account's voice, hook and thread patterns
@@ -44,44 +50,50 @@ skills/konten-threads/          the OpenClaw skill — copied to ~/.openclaw/wor
   scripts/contoh.py             add / list / remove style examples
   scripts/post_instagram.py     posts to Instagram: one image (short rubric) or a carousel (long rubric)
   templates/carousel.html       1080×1350 Instagram slide (sampul / isi / penutup / gambar)
-  scripts/sapa.py               07:00 WhatsApp greeting to every number in channels.whatsapp.allowFrom
+  scripts/sapa.py               07:00 WhatsApp greeting to every number in WHATSAPP_ALLOWED_USERS
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
-cron-setup.sh                   registers the OpenClaw cron jobs (WIB; currently 6)
+cron-setup.sh                   registers the Hermes cron jobs (WIB; currently 6)
 tests/                          pytest + Hypothesis suite (run on a dev machine, not the host)
-AGENTS-tambahan.md              "threads" trigger rule; pasang.sh puts it in ~/.openclaw/workspace/AGENTS.md
-env.example                     variables for ~/.openclaw/.env
+AGENTS-tambahan.md              "threads" trigger rule; pasang.sh puts it in ~/.hermes/SOUL.md
+env.example                     variables for ~/.hermes/.env
 contoh-visual/                  sample renders (reference only, not used at runtime)
 ```
 
 **Deploy**: `.github/workflows/deploy.yml` on push to `main` (paths
 `skills/**`, `pasang.sh`, `AGENTS-tambahan.md`) or by hand. It runs on a
-**self-hosted runner on the OpenClaw host** (labels `[self-hosted,
-contabo-2-openclaw]`, registered as the `openclaw` user — the same pattern
-as the Contabo runners in lantip and nasir.id): syntax-check the scripts,
-**empty `~/.openclaw/workspace/skills/` entirely** (so files deleted from
-the repo do not linger — and any skill installed there by hand goes too),
-`bash pasang.sh`, `chmod +x` the scripts, `openclaw gateway restart`. The
-emptying step sets `konten-threads/referensi/contoh-postingan.md` aside in
-`$RUNNER_TEMP` and puts it back first: the owner's saved style examples
-exist only on the host and must survive every deploy. Cron jobs
-are not touched; `cron-setup.sh` stays a one-time manual step.
+**self-hosted runner on the Hermes host** (labels `[self-hosted,
+contabo-2-hermes]`, registered as the user that owns `~/.hermes` — the same
+pattern as the Contabo runners in lantip and nasir.id): syntax-check the
+scripts, `bash pasang.sh`, `chmod +x` the scripts, `hermes gateway restart`.
+`pasang.sh` replaces only `~/.hermes/skills/konten-threads` (so files
+deleted from the repo do not linger) and keeps its
+`referensi/contoh-postingan.md`: the owner's saved style examples exist
+only on the host and must survive every deploy. **Don't empty
+`~/.hermes/skills/`** (the OpenClaw-era deploy did): Hermes keeps its own
+bundled skills there. The restart runs without `--yes` on purpose: with no
+TTY, Hermes refuses to restart while a chat turn or cron job is in flight,
+so the step fails (re-run later) instead of cutting a post in half. Cron
+jobs are not touched; `cron-setup.sh` stays a one-time manual step.
 
 **Image cleanup**: `.github/workflows/hapus-gambar.yml`, a GitHub schedule
 (`0 16 * * *` UTC = 23:00 WIB, plus manual dispatch) on the same runner,
-deletes everything in `~/.openclaw/workspace/konten-threads/gambar/`
+deletes everything in `~/.hermes/konten-threads/gambar/`
 (PNGs and `.akun` sidecars), after listing them (mtime, size, name) in the
-log and the run summary. It is deliberately not an OpenClaw cron job.
+log and the run summary. It is deliberately not a Hermes cron job.
 23:00 WIB sits between the last post (Instagram 19:00) and the first
 "Threads buat" (09:00); images are not needed after posting (they are uploaded to imgbb).
 A manual proposal for a later date whose image was rendered earlier loses
 it and must be re-rendered.
 
 Nothing here is a service or a build: `pasang.sh` copies the skill folder
-onto the OpenClaw host (Linux, user `openclaw`) and the agent runs the
-scripts there. It keeps the host's `referensi/contoh-postingan.md` (the
-owner adds examples to it from WhatsApp, so the repo copy is only the
-seed), and replaces its own marked block in `AGENTS.md`, so it is safe to
-re-run after every update.
+onto the Hermes host (Linux, `~/.hermes`, or `$HERMES_HOME`) and the agent
+runs the scripts there. It keeps the host's `referensi/contoh-postingan.md`
+(the owner adds examples to it from WhatsApp, so the repo copy is only the
+seed), fills `{{PEMILIK}}`, `{{PEMILIK_WA}}` (the number without `+`, for
+`hermes send --to whatsapp:<n>@s.whatsapp.net`) and `{{TELEGRAM}}`, and
+replaces its own marked block in `~/.hermes/SOUL.md` (Hermes's always-loaded
+identity file; it has no global AGENTS.md), so it is safe to re-run after
+every update.
 
 ## How it works
 
@@ -138,7 +150,7 @@ morning greeting, see "Greeting"):
    `link_attachment` from its first URL.
 4. **Manual trigger** — a message starting with `threads` from the owner: a
    one-message wizard (topic, format, image, when), 2 options in slot
-   `manualN`, posted immediately or by a one-shot cron (`--at`, UTC).
+   `manualN`, posted immediately or by a one-shot cron (`hermes cron create "<YYYY-MM-DDTHH:MM:00>" … --timezone Asia/Jakarta`: an offset-less timestamp is read in that zone, so WIB is written as is).
    With no Threads account active the agent replies so and offers
    `post_instagram --dari <slot>` for today's saved content.
 5. **Weekly report** — cron Sunday 21.00 WIB, or `threads laporan [@akun]`:
@@ -187,11 +199,15 @@ source account is active on Threads, i.e. a cross-post whose create job
 comes from `cron-tabel`). Both are read **before** any reset deletes jobs;
 the script aborts on any non-empty line without 8 fields, and the job count is derived. Changing a
 slot's format moves its "buat" time, so it needs a cron reset. `bash cron-setup.sh reset` removes every job whose
-name starts with `Threads ` (`openclaw cron list --all --json` →
-`openclaw cron remove <id>`; the JSON shape is undocumented, so the parser
-accepts a bare array or an object holding one, skips any banner text, and
-aborts on anything else rather than risk duplicates) and registers the set
-again; OpenClaw's own jobs are left alone. The deploy workflow runs it only
+name starts with `Threads ` (`hermes cron list` has no JSON output, so ids
+come from `${HERMES_HOME:-~/.hermes}/cron/jobs.json` — `{"jobs": [{id, name,
+…}]}`, a bare array also accepted, missing file = no jobs, anything else
+aborts rather than risk duplicates — then `hermes cron remove <id>`) and
+registers the set again with `hermes cron create "<cron>" "<prompt>" --name
+… --timezone Asia/Jakarta --skill konten-threads --deliver
+telegram:$THREADS_TELEGRAM` (the greeting job without `--skill`); other
+Hermes jobs are left alone. Hermes runs cron inside the gateway, so the
+gateway must be running. The deploy workflow runs it only
 on a manual dispatch with `reset_cron` ticked; a push never touches cron.
 Without `reset` the script only adds, so re-running it duplicates jobs.
 
@@ -221,7 +237,7 @@ now; PostgreSQL is planned later, so keep the SQL portable (nothing
 SQLite-only beyond `INSERT OR REPLACE` / `ON CONFLICT`).
 
 **Queue** (`antrian.py`): one JSON file per WIB date in
-`$KONTEN_DATA_DIR` (default `~/.openclaw/workspace/konten-threads/antrian/`).
+`$KONTEN_DATA_DIR` (default `~/.hermes/konten-threads/antrian/`).
 Each slot: `status` ∈ `menunggu → disetujui → memposting → terposting`
 (or `dilewati`, or `gagal`),
 `disetujui` = 1-based option number, `opsi` = list of
@@ -234,7 +250,7 @@ Windows), so concurrent cron jobs don't clobber each other.
 
 **No double posts** (SKILL 1.18.0): a long thread takes 1–3 min to post, and
 the slot used to become `terposting` only at the end, so a second run in that
-window (the agent re-running a command OpenClaw had backgrounded, or a
+window (the agent re-running a command the platform had backgrounded, or a
 duplicated "Threads posting" cron job) posted the whole thread again.
 `post_threads` now calls `antrian.klaim_posting` first, which flips
 `disetujui → memposting` under the lock; any other run sees `memposting` and
@@ -287,7 +303,7 @@ the agent), accepts only CC0 / public domain / CC BY / CC BY-SA (NC and ND
 rejected: images get text and the bisnis account is commercial-ish), checks
 the bytes are JPG/PNG/WebP (≤ 20 MB), and saves to `<gambar>/foto/` with
 `<file>.sumber.json` (`kredit`, `halaman`, …). Folder from
-`KONTEN_GAMBAR_DIR`, default `~/.openclaw/workspace/konten-threads/gambar`,
+`KONTEN_GAMBAR_DIR`, default `~/.hermes/konten-threads/gambar`,
 so the daily `hapus-gambar` workflow clears photos too. The photo is used
 only in a free design (`render_html`), which checks every `file:`/absolute
 reference sits in that folder with a sidecar and that the `kredit` text is
@@ -359,7 +375,7 @@ Threads": nothing on Instagram mentions Threads. Caption = post 1 (+ "Geser…"
 for carousels) + sources + ≤5 hashtags (topic tag + `IG_HASHTAG[_AKUN]`),
 ≤2200 chars. `cron-setup.sh` registers a slot's create and instagram jobs
 **only** when `IG_ACCESS_TOKEN[_AKUN]` and `IG_USER_ID[_AKUN]` exist in
-`~/.openclaw/.env`, otherwise it prints the missing names and skips both
+`~/.hermes/.env`, otherwise it prints the missing names and skips both
 (6 jobs with them, 2 without). Images go through imgbb
 (`post_threads.unggah_gambar`), then an IMAGE container (single image) or
 child containers → CAROUSEL container → `media_publish` on
@@ -372,22 +388,26 @@ before `media_publish` removes `ig` (retryable, exit 1), during/after sets
 dry-run/failure under `konten-threads/instagram/<date>_<slot>/`).
 
 **Greeting** (`sapa.py`, stdlib only, SKILL.md Mode 8). Cron "Threads sapa
-pagi" (`0 7 * * *` Asia/Jakarta, `--session isolated --light-context`,
-announced to Telegram) tells the agent to run `jalankan sapa` once and reply
+pagi" (`0 7 * * *` Asia/Jakarta, no skill attached, delivered to
+Telegram) tells the agent to run `jalankan sapa` once and reply
 with its summary line. The script sends exactly `sapa.TEKS` = `[LANTIP]
 Selamat pagi, ada yang bisa dibantu` to every number in
-`channels.whatsapp.allowFrom`, `JEDA` = 2 s apart, via `openclaw message send
---channel whatsapp --target <n> --message <text>` (argument list, no shell,
-60 s timeout). Design decisions:
+`WHATSAPP_ALLOWED_USERS`, `JEDA` = 2 s apart, via `hermes send --to
+whatsapp:<digits>@s.whatsapp.net <text>` (argument list, no shell, 60 s
+timeout; the WhatsApp bridge in the gateway must be up). The JID target form
+comes from Hermes's WhatsApp docs; if Hermes rejects it, `sapa.kirim` is the
+one place to change. Design decisions:
 - **The script sends; the agent only runs it.** A model looping over numbers
   could skip, rephrase, or retry and double-send. Don't move sending into
   the prompt.
-- **Allowlist via the CLI** (`openclaw config get channels.whatsapp.allowFrom
-  --json`, retried without `--json` if rejected): `openclaw.json` is JSON5,
-  which the stdlib can't parse. Output is parsed tolerantly (first `[`/`{`,
-  `raw_decode`, `{"value": …}` unwrapped); "not found"/`null` = `[]`.
-  `normalisasi` strips spaces, `-`, `.`, `()`, a `whatsapp:` prefix, turns
-  `00` into `+`, and keeps only `^\+[0-9]{9,15}$`; `penerima` dedupes in
+- **Allowlist = Hermes's `WHATSAPP_ALLOWED_USERS`** (comma-separated,
+  country code, no `+`), from the process environment first, else the last
+  `WHATSAPP_ALLOWED_USERS=` line of `${HERMES_HOME:-~/.hermes}/.env`
+  (`sapa.ENV_FILE`); unset/empty = `[]`. Hermes has no config.yaml key for
+  it, so there is no CLI call. `normalisasi` strips spaces, `-`, `.`, `()`, a
+  `whatsapp:` prefix and `@s.whatsapp.net` suffix, turns `00` into `+`,
+  prefixes bare `[1-9]` + 8–14 digits with `+`, and keeps only
+  `^\+[0-9]{9,15}$`; `penerima` dedupes in
   first-seen order and counts skipped entries (`*`, `…@g.us`, junk). It is read
   every run, so changing recipients needs no cron reset.
 - **Per-day log + lock**: `<KONTEN_DATA_DIR>/../sapa/YYYY-MM-DD.json`
@@ -422,30 +442,30 @@ opted-in.
 - **Channels.** WhatsApp is only the owner's command channel (wizard,
   proposals, skip/revisi/OK, short replies). Every report — post links and
   errors (Threads and Instagram, scheduled or manual), the weekly report —
-  goes to Telegram only: cron jobs use `--announce --channel telegram --to
-  $THREADS_TELEGRAM` (the owner's chat id with the OpenClaw bot, in
-  `~/.openclaw/.env`), and SKILL.md tells the agent to use `openclaw message
-  send --channel telegram --target {{TELEGRAM}}` outside cron. `pasang.sh`
+  goes to Telegram only: cron jobs use `--deliver
+  telegram:$THREADS_TELEGRAM` (the owner's chat id with the Hermes Telegram
+  bot, in `~/.hermes/.env`), and SKILL.md tells the agent to use `hermes
+  send --to telegram:{{TELEGRAM}} "…"` outside cron. `pasang.sh`
   fills `{{TELEGRAM}}` like `{{PEMILIK}}`; both it and `cron-setup.sh` refuse
   to run without a valid `THREADS_TELEGRAM`. Changing channels needs a cron
-  reset (existing jobs keep their old `--channel`).
+  reset (existing jobs keep their old `--deliver`).
 - **No phone numbers in the repo.** The owner's number is `THREADS_PEMILIK`
-  in `~/.openclaw/.env`; SKILL.md and AGENTS-tambahan.md say `{{PEMILIK}}`,
+  in `~/.hermes/.env`; SKILL.md and AGENTS-tambahan.md say `{{PEMILIK}}`,
   which `pasang.sh` fills in on the host, and `cron-setup.sh` reads the
   variable itself. Write `{{PEMILIK}}` (or "pemilik") in anything new — never
   a real number. The same goes for tokens: the git remote is a plain HTTPS
   URL, credentials stay in the credential manager.
 - **Run scripts through `scripts/jalankan`**, never `python3 x.py`
   directly: it picks the venv (`KONTEN_VENV`, default
-  `/home/openclaw/projects/threads/venv`) where Playwright lives. Only the
+  `$HOME/projects/threads/venv`) where Playwright lives. Only the
   renderers need packages (Playwright); everything else is the Python
   standard library — keep it that way.
-- **Secrets live only in `~/.openclaw/.env`** on the host
+- **Secrets live only in `~/.hermes/.env`** on the host
   (`THREADS_PEMILIK`, `THREADS_TELEGRAM`, `THREADS_USER_ID`, `THREADS_ACCESS_TOKEN`,
   `IMGBB_API_KEY`, optional `KONTEN_VENV`, `THREADS_HANDLE`). `post_threads.py` reads that file
   itself. Never commit a real token; `env.example` holds empty names only.
-- **Times are WIB (Asia/Jakarta).** Recurring cron jobs use `--tz`;
-  one-shot `--at` jobs take UTC (WIB − 7 h). Queue dates are WIB dates.
+- **Times are WIB (Asia/Jakarta).** Cron jobs, recurring and one-shot, use
+  `--timezone Asia/Jakarta`, so one-shot timestamps are written in WIB. Queue dates are WIB dates.
 - **Facts need sources**: every option carries `sumber` URLs; the agent
   must not invent facts, numbers or quotes. No SARA, partisan politics,
   hoaxes, or other people's personal data. Real people in visuals: only
@@ -495,6 +515,5 @@ KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_threads --slot jam08 --dry-run     
 ./jalankan sapa --dry-run      # on the host: masked recipients + text, sends and logs nothing
 ```
 
-`post_threads` without `--dry-run`, `sapa` without `--dry-run`, and anything with `openclaw message
-send` or `openclaw cron add`, acts on the real account and real WhatsApp
+`post_threads` without `--dry-run`, `sapa` without `--dry-run`, and anything with `hermes send` or `hermes cron create`, acts on the real account and real WhatsApp
 numbers — do not run those to test.

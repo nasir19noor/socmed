@@ -2,7 +2,7 @@
 
 - `skills/konten-threads/scripts` dimasukkan ke sys.path.
 - KONTEN_DATA_DIR diarahkan ke folder sementara SEBELUM `antrian` diimpor, jadi uji tidak pernah menyentuh
-  antrian di server/rumah pengguna. ~/.openclaw/.env juga tidak dibaca (ENV_FILE diarahkan ke berkas kosong).
+  antrian di server/rumah pengguna. ~/.hermes/.env juga tidak dibaca (ENV_FILE diarahkan ke berkas kosong).
 - Fixture `threads_api` dan `ig_api` mengganti fungsi jaringan dengan stub yang mencatat panggilan.
 - `queue_dir()` memberi folder antrian baru per contoh Hypothesis (tmp_path tidak direset antar contoh).
 """
@@ -25,7 +25,7 @@ import antrian  # noqa: E402
 import post_threads  # noqa: E402
 import post_instagram  # noqa: E402
 
-# Jangan pernah memuat kredensial asli dari ~/.openclaw/.env saat uji.
+# Jangan pernah memuat kredensial asli dari ~/.hermes/.env saat uji.
 _ENV_KOSONG = Path(_SESI.name) / "env-tidak-ada"
 antrian.ENV_FILE = _ENV_KOSONG
 post_threads.ENV_FILE = _ENV_KOSONG

@@ -11,7 +11,7 @@ cron-setup.sh membacanya lewat `antrian cron-ig`. Dua jenis slot sumber:
 - slot IG saja (akun di antrian.NONAKTIF, mis. `bisnis`): konten dibuat khusus Instagram, cukup `disetujui`,
   tidak pernah ke Threads; slide dan caption tanpa sebutan Threads.
 - cross-post (akun masih aktif di Threads): utas harus sudah `terposting` di Threads.
-Akun Instagram = akun slot sumbernya. Env (~/.openclaw/.env), akun `bisnis` berakhiran
+Akun Instagram = akun slot sumbernya. Env (~/.hermes/.env), akun `bisnis` berakhiran
 _BISNIS (akun utama tanpa akhiran): IG_USER_ID_BISNIS, IG_ACCESS_TOKEN_BISNIS, opsional IG_HASHTAG_BISNIS
 ("#a #b"), IG_APP_ID / IG_APP_SECRET (untuk --refresh-token), IMGBB_API_KEY (hosting gambar, sama dengan Threads).
 Token = token Instagram API "Unified login" (diawali EAA…), jadi API-nya graph.facebook.com.
@@ -68,7 +68,7 @@ def nama_env(dasar: str, akun: str = None) -> str:
 def env(dasar: str, wajib: bool = True) -> str:
     v = os.environ.get(nama_env(dasar), "").strip()
     if wajib and not v:
-        sys.exit(f"Akun {AKUN}: {nama_env(dasar)} belum diisi di ~/.openclaw/.env (lihat README, Instagram)")
+        sys.exit(f"Akun {AKUN}: {nama_env(dasar)} belum diisi di ~/.hermes/.env (lihat README, Instagram)")
     return v
 
 
@@ -346,7 +346,7 @@ def cek() -> None:
 def refresh() -> None:
     app, rahasia = os.environ.get("IG_APP_ID"), os.environ.get("IG_APP_SECRET")
     if not (app and rahasia):
-        sys.exit("Isi IG_APP_ID dan IG_APP_SECRET (App settings → Basic) di ~/.openclaw/.env")
+        sys.exit("Isi IG_APP_ID dan IG_APP_SECRET (App settings → Basic) di ~/.hermes/.env")
     r = pt.http("GET", f"{API}/oauth/access_token?" + urllib.parse.urlencode(
         {"grant_type": "fb_exchange_token", "client_id": app, "client_secret": rahasia, "fb_exchange_token": token()}))
     kunci = nama_env("IG_ACCESS_TOKEN")

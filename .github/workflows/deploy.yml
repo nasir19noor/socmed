@@ -1,9 +1,9 @@
 name: 'Deploy konten-threads'
 
-# Installs the skill on the OpenClaw host and restarts the gateway so the
+# Installs the skill on the Hermes Agent host and restarts the gateway so the
 # agent picks it up. Runs ON that host: a self-hosted runner registered as
-# the `openclaw` user with the label `openclaw` (see README, "Deploy
-# otomatis"), because everything lives under that user's ~/.openclaw.
+# the user that runs Hermes, with the label `contabo-2-hermes` (see README,
+# "Deploy otomatis"), because everything lives under that user's ~/.hermes.
 on:
   push:
     branches: [main]
@@ -21,7 +21,7 @@ on:
 
 # One deploy at a time: two overlapping copies would race on the skill folder.
 concurrency:
-  group: deploy-openclaw
+  group: deploy-hermes
   cancel-in-progress: false
 
 permissions:
@@ -29,8 +29,8 @@ permissions:
 
 jobs:
   deploy:
-    name: Copy the skill, restart OpenClaw
-    runs-on: [self-hosted, contabo-2-openclaw]
+    name: Copy the skill, restart Hermes
+    runs-on: [self-hosted, contabo-2-hermes]
 
     steps:
       - name: Checkout repository
@@ -43,58 +43,46 @@ jobs:
           python3 -m py_compile skills/konten-threads/scripts/*.py
           for f in skills/konten-threads/scripts/jalankan pasang.sh cron-setup.sh; do bash -n "$f"; done
 
-      # cp -r skills/konten-threads ~/.openclaw/workspace/skills/ — done by
-      # pasang.sh, which also fills in the owner's number (THREADS_PEMILIK
-      # in ~/.openclaw/.env; the repo only says {{PEMILIK}}), keeps the
-      # style examples the owner saved from WhatsApp, and keeps the
-      # "threads" rule in AGENTS.md current. A bare cp would do neither.
-      # A clean slate: everything under ~/.openclaw/workspace/skills/ goes,
-      # so files removed from the repo do not linger on the host — EXCEPT
-      # the style examples the owner saved from WhatsApp, which exist only
-      # there. They are set aside first and put back for pasang.sh to keep.
-      - name: Remove everything under ~/.openclaw/workspace/skills/
-        run: |
-          SKILLS="$HOME/.openclaw/workspace/skills"
-          CONTOH="$SKILLS/konten-threads/referensi/contoh-postingan.md"
-          SIMPAN="$RUNNER_TEMP/contoh-postingan.md"
-          rm -f "$SIMPAN"
-          if [ -f "$CONTOH" ]; then cp "$CONTOH" "$SIMPAN"; fi
-          mkdir -p "$SKILLS"
-          find "$SKILLS" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-          if [ -f "$SIMPAN" ]; then
-            mkdir -p "$(dirname "$CONTOH")"
-            cp "$SIMPAN" "$CONTOH"
-            echo "Contoh gaya disimpan, akan dipertahankan."
-          fi
-          ls -A "$SKILLS"
-
-      - name: Copy the skill to OpenClaw
+      # pasang.sh replaces ~/.hermes/skills/konten-threads with the repo copy
+      # (so files removed from the repo do not linger), fills in the owner's
+      # number (THREADS_PEMILIK in ~/.hermes/.env; the repo only says
+      # {{PEMILIK}}), keeps the style examples the owner saved from WhatsApp
+      # (referensi/contoh-postingan.md exists only on the host), and keeps the
+      # "threads" rule in ~/.hermes/SOUL.md current. Only konten-threads is
+      # replaced: ~/.hermes/skills also holds Hermes's own bundled skills.
+      - name: Copy the skill to Hermes
         run: bash pasang.sh
 
       - name: Make the scripts executable
-        run: chmod +x ~/.openclaw/workspace/skills/konten-threads/scripts/*
+        run: chmod +x "${HERMES_HOME:-$HOME/.hermes}"/skills/konten-threads/scripts/*
 
-      # The runner service may not have the login PATH where openclaw lives
-      # (npm global, ~/.local/bin); say so plainly rather than "not found".
-      - name: Restart the OpenClaw gateway
+      # The runner service may not have the login PATH where hermes lives
+      # (~/.local/bin); say so plainly rather than "not found". Without a
+      # terminal, `hermes gateway restart` refuses while a chat turn or cron
+      # job is running (no --yes on purpose: interrupting a post halfway
+      # leaves the slot stuck in "memposting"); re-run the workflow then.
+      - name: Restart the Hermes gateway
         run: |
-          export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
-          if ! command -v openclaw >/dev/null; then
-            echo "::error::openclaw tidak ada di PATH runner. Tambahkan foldernya ke file .path runner, lalu restart runner."
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          if ! command -v hermes >/dev/null; then
+            echo "::error::hermes tidak ada di PATH runner. Tambahkan foldernya ke file .path runner, lalu restart runner."
             exit 1
           fi
-          openclaw gateway restart
+          if ! hermes gateway restart; then
+            echo "::error::Gateway tidak di-restart (mungkin sedang menjalankan job/obrolan). Skill sudah tersalin; jalankan ulang workflow ini sebentar lagi."
+            exit 1
+          fi
           echo "### Terpasang" >> "$GITHUB_STEP_SUMMARY"
           echo "konten-threads @ \`${GITHUB_SHA::7}\`, gateway di-restart." >> "$GITHUB_STEP_SUMMARY"
 
       # Only on a manual run with reset_cron ticked: every cron job whose
       # name starts with "Threads " is removed and the full set from
-      # cron-setup.sh registered again. OpenClaw's own jobs (Heartbeat,
-      # memory) are left alone. A push never touches cron.
+      # cron-setup.sh registered again. Other Hermes cron jobs are left
+      # alone. A push never touches cron.
       - name: Reset the Threads cron jobs
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.reset_cron }}
         run: |
-          export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
           bash cron-setup.sh reset | tee "$RUNNER_TEMP/cron.txt"
           echo "### Cron di-reset" >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(Dihapus|Selesai)' "$RUNNER_TEMP/cron.txt" >> "$GITHUB_STEP_SUMMARY" || true

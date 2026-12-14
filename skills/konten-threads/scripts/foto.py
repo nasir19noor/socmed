@@ -23,9 +23,9 @@ import urllib.request
 from pathlib import Path
 
 GAMBAR = Path(os.path.expanduser(os.environ.get(
-    "KONTEN_GAMBAR_DIR", "~/.openclaw/workspace/konten-threads/gambar")))
+    "KONTEN_GAMBAR_DIR", "~/.hermes/konten-threads/gambar")))
 FOTO = GAMBAR / "foto"
-UA = "konten-threads/1.13 (OpenClaw skill; foto berlisensi bebas)"
+UA = "konten-threads/1.13 (Hermes Agent skill; foto berlisensi bebas)"
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 OPENVERSE = "https://api.openverse.org/v1/images/"
 MAKS_BYTE = 20 * 1024 * 1024

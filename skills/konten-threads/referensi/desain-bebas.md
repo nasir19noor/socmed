@@ -73,9 +73,9 @@ template `render_visual`. Desain bebas tidak boleh terlihat seperti itu.
 - Tidak memasukkan data/angka yang tidak ada sumbernya.
 
 ## Alur kerja
-1. Tulis file ke `~/.openclaw/workspace/konten-threads/desain/<tanggal>-<slot>-<n>.html`.
+1. Tulis file ke `~/.hermes/konten-threads/desain/<tanggal>-<slot>-<n>.html`.
 2. Render dan catat arahnya:
-   `{SKILL_DIR}/scripts/jalankan render_html --html <file.html> --out ~/.openclaw/workspace/konten-threads/gambar/<tanggal>-<slot>-<n>.png --arah "<arah>" --slot <slot>`
+   `{SKILL_DIR}/scripts/jalankan render_html --html <file.html> --out ~/.hermes/konten-threads/gambar/<tanggal>-<slot>-<n>.png --arah "<arah>" --slot <slot>`
 3. Jika muncul peringatan "isi melebihi kanvas" atau "DESAIN DITOLAK", perbaiki HTML lalu render ulang.
 4. Jika tool membaca gambar tersedia, buka PNG hasilnya dan periksa: teks terbaca, tidak terpotong, tidak bertumpuk,
    dan tidak mirip gambar sebelumnya. Perbaiki maksimal 1 kali; jika masih gagal, pakai `render_visual`

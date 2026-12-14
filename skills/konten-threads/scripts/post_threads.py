@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import antrian  # noqa: E402
 
 API = "https://graph.threads.net/v1.0"
-ENV_FILE = Path(os.path.expanduser("~/.openclaw/.env"))
+ENV_FILE = Path(os.path.expanduser("~/.hermes/.env"))
 
 # Akun yang sedang dipakai; diganti oleh --akun atau oleh akun slot yang diposting.
 AKUN = antrian.AKUN_UTAMA
@@ -67,14 +67,14 @@ def http(method, url, data=None, timeout=60):
 def token():
     t = os.environ.get(nama_env("THREADS_ACCESS_TOKEN"))
     if not t:
-        sys.exit(f"Akun {AKUN}: {nama_env('THREADS_ACCESS_TOKEN')} belum diisi di ~/.openclaw/.env")
+        sys.exit(f"Akun {AKUN}: {nama_env('THREADS_ACCESS_TOKEN')} belum diisi di ~/.hermes/.env")
     return t
 
 
 def user_id():
     u = os.environ.get(nama_env("THREADS_USER_ID"))
     if not u:
-        sys.exit(f"Akun {AKUN}: {nama_env('THREADS_USER_ID')} belum diisi di ~/.openclaw/.env")
+        sys.exit(f"Akun {AKUN}: {nama_env('THREADS_USER_ID')} belum diisi di ~/.hermes/.env")
     return u
 
 
@@ -217,7 +217,7 @@ def refresh():
     baris = [b for b in teks.splitlines() if not b.startswith(f"{kunci}=")]
     baris.append(f"{kunci}={baru}")
     ENV_FILE.write_text("\n".join(baris) + "\n")
-    print(f"Token akun {AKUN} diperbarui, berlaku ±{hari} hari. Restart gateway: openclaw gateway restart")
+    print(f"Token akun {AKUN} diperbarui, berlaku ±{hari} hari. Restart gateway: hermes gateway restart")
 
 
 def cek():
@@ -245,7 +245,7 @@ def main():
         if a.daftar_akun:
             akun = daftar_akun()
             if not akun:
-                print("Belum ada akun: isi THREADS_ACCESS_TOKEN di ~/.openclaw/.env")
+                print("Belum ada akun: isi THREADS_ACCESS_TOKEN di ~/.hermes/.env")
             for nama in akun:
                 jam = ", ".join(sorted(set(antrian.JADWAL.get(nama, {}).values())))
                 print(f"{nama}\t{handle(nama)}" + (f"\t(terjadwal {jam})" if jam else ""))

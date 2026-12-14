@@ -5,9 +5,10 @@
   jalankan sapa --dry-run               cetak penerima (disamarkan) + teks; tidak mengirim, tidak menulis log
   jalankan sapa --tanggal YYYY-MM-DD    (untuk uji) tanggal log; bawaan hari ini (WIB)
 
-Penerima = isi `channels.whatsapp.allowFrom` di konfigurasi OpenClaw, dibaca setiap kali skrip jalan
-(`openclaw config get channels.whatsapp.allowFrom --json`). Entri yang bukan nomor internasional (`*`, id grup
-`…@g.us`, kosong) dilewati dan dihitung; nomor ganda dikirimi sekali. Antar-kiriman ada jeda minimal JEDA detik.
+Penerima = allowlist WhatsApp Hermes, `WHATSAPP_ALLOWED_USERS` (nomor berkode negara tanpa `+`, dipisah koma),
+dibaca setiap kali skrip jalan dari environment atau ~/.hermes/.env. Entri yang bukan nomor internasional (`*`,
+id grup `…@g.us`, kosong) dilewati dan dihitung; nomor ganda dikirimi sekali. Kirim lewat
+`hermes send --to whatsapp:<nomor>@s.whatsapp.net <teks>` (gateway/bridge WhatsApp harus hidup). Antar-kiriman ada jeda minimal JEDA detik.
 Nomor tidak pernah dicetak utuh: keluaran hanya memuat nomor tersamar (`+62*******1234`).
 
 Kode keluar: 0 = selesai (termasuk "tidak ada nomor untuk disapa" dan "semua sudah disapa hari ini"),
@@ -16,7 +17,7 @@ Kode keluar: 0 = selesai (termasuk "tidak ada nomor untuk disapa" dan "semua sud
 Log per hari di samping folder antrian ($KONTEN_DATA_DIR/../sapa/):
   YYYY-MM-DD.json     {"tanggal": …, "terkirim": {"+62…": "07:00:03"}}  (ditulis setelah tiap kiriman sukses)
   .YYYY-MM-DD.lock    kunci agar dua run di hari yang sama tidak menyapa nomor yang sama dua kali
-Nomor telepon hanya ada di server (konfigurasi OpenClaw dan log ini), tidak pernah di repo.
+Nomor telepon hanya ada di server (~/.hermes/.env dan log ini), tidak pernah di repo.
 """
 import argparse
 import contextlib
@@ -39,7 +40,7 @@ TEKS = "[LANTIP] Selamat pagi, ada yang bisa dibantu"
 JEDA = 2.0  # detik antar-kiriman
 
 DIR = Path(os.path.expanduser(os.environ.get(
-    "KONTEN_DATA_DIR", "~/.openclaw/workspace/konten-threads/antrian"))).parent / "sapa"
+    "KONTEN_DATA_DIR", "~/.hermes/konten-threads/antrian"))).parent / "sapa"
 
 _POLA_NOMOR = re.compile(r"\+[0-9]{9,15}")
 _BUANG = re.compile(r"[\s\-.()]")
@@ -50,23 +51,28 @@ _NOMOR_DI_TEKS = re.compile(r"\+?(?<![0-9])[0-9]{9,15}(?![0-9])")
 def normalisasi(entri):
     """Entri allowlist -> nomor `+<9–15 angka>`, atau None bila bukan nomor telepon.
 
-    Spasi, `-`, `.`, `(`, `)` dibuang; awalan `whatsapp:` dibuang; awalan `00` menjadi `+`.
+    Spasi, `-`, `.`, `(`, `)` dibuang; awalan `whatsapp:` dan akhiran `@s.whatsapp.net` dibuang; awalan
+    `00` menjadi `+`; angka saja berkode negara (bentuk WHATSAPP_ALLOWED_USERS, mis. `6281…`) diberi `+`.
     """
     if not isinstance(entri, str):
         return None
     s = entri.strip()
     if s[:9].lower() == "whatsapp:":
         s = s[9:]
+    if s.lower().endswith("@s.whatsapp.net"):
+        s = s[:-len("@s.whatsapp.net")]
     s = _BUANG.sub("", s)
     if s.startswith("00"):
         s = "+" + s[2:]
+    elif re.fullmatch(r"[1-9][0-9]{8,14}", s):
+        s = "+" + s
     return s if _POLA_NOMOR.fullmatch(s) else None
 
 
 def penerima(daftar):
     """Daftar allowlist -> (nomor unik sesuai urutan pertama muncul, jumlah entri yang dilewati)."""
     if not isinstance(daftar, list):
-        raise ValueError(f"allowFrom harus berupa daftar, bukan {type(daftar).__name__}")
+        raise ValueError(f"allowlist harus berupa daftar, bukan {type(daftar).__name__}")
     hasil, dilihat, dilewati = [], set(), 0
     for entri in daftar:
         nomor = normalisasi(entri)
@@ -99,12 +105,10 @@ def ringkasan(dikirim, sudah, dilewati, gagal):
     return baris
 
 
-# ---------------------------------------------------------------- I/O OpenClaw
+# ---------------------------------------------------------------- I/O Hermes
 
-_KUNCI_ALLOWLIST = "channels.whatsapp.allowFrom"
-_TIDAK_ADA = re.compile(r"not found|tidak ditemukan|not set|no value|does not exist|undefined", re.I)
-_JSON_DITOLAK = re.compile(r"(unknown|unrecognized|unexpected|invalid)\b.*(option|argument|flag).*json"
-                           r"|--json.*(unknown|unrecognized|not supported)", re.I | re.S)
+_KUNCI_ALLOWLIST = "WHATSAPP_ALLOWED_USERS"
+ENV_FILE = Path(os.path.expanduser(os.environ.get("HERMES_HOME", "~/.hermes"))) / ".env"
 
 
 def _baris_terakhir(*teks):
@@ -121,57 +125,50 @@ def _jalankan_cli(argumen, batas):
     try:
         return subprocess.run(argumen, capture_output=True, text=True, timeout=batas)
     except FileNotFoundError:
-        raise RuntimeError("perintah openclaw tidak ditemukan di PATH")
+        raise RuntimeError("perintah hermes tidak ditemukan di PATH")
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"openclaw tidak menjawab dalam {batas:g} detik")
+        raise RuntimeError(f"hermes tidak menjawab dalam {batas:g} detik")
     except OSError as e:
-        raise RuntimeError(samarkan_teks(f"openclaw gagal dijalankan: {e}"))
+        raise RuntimeError(samarkan_teks(f"hermes gagal dijalankan: {e}"))
 
 
-def _urai_json(teks):
-    """Ambil nilai JSON pertama dari keluaran yang mungkin diawali banner/log. Kosong/null -> None."""
-    s = (teks or "").strip()
-    if s in ("", "null", "undefined"):
+def _nilai_env_file(nama):
+    """Nilai terakhir `nama=` di ~/.hermes/.env (tanda kutip dibuang), atau None bila tidak ada."""
+    p = Path(ENV_FILE)
+    if not p.exists():
         return None
-    posisi = [i for i in (s.find("["), s.find("{")) if i >= 0]
-    if not posisi:
-        raise RuntimeError(f"keluaran bukan JSON: {_baris_terakhir(s)}")
-    try:
-        nilai, _ = json.JSONDecoder().raw_decode(s[min(posisi):])
-    except ValueError:
-        raise RuntimeError(f"keluaran bukan JSON: {_baris_terakhir(s)}")
+    nilai = None
+    for baris in p.read_text(encoding="utf-8").splitlines():
+        baris = baris.strip()
+        if baris.startswith("export "):
+            baris = baris[7:].lstrip()
+        if baris and not baris.startswith("#") and "=" in baris:
+            k, v = baris.split("=", 1)
+            if k.strip() == nama:
+                nilai = v.strip().strip('"').strip("'")
     return nilai
 
 
 def baca_allowlist():
-    """Isi `channels.whatsapp.allowFrom` dari OpenClaw sebagai list. Tidak diset/kosong -> [].
+    """Isi `WHATSAPP_ALLOWED_USERS` sebagai list (dipisah koma). Tidak diset/kosong -> [].
 
-    Kegagalan lain (openclaw tidak ada, konfigurasi rusak, keluaran tak terbaca) -> RuntimeError (tersamar).
+    Environment proses menang atas ~/.hermes/.env (sama seperti Hermes). File tak terbaca -> RuntimeError.
     """
-    hasil = _jalankan_cli(["openclaw", "config", "get", _KUNCI_ALLOWLIST, "--json"], 30)
-    if hasil.returncode != 0 and _JSON_DITOLAK.search((hasil.stderr or "") + (hasil.stdout or "")):
-        hasil = _jalankan_cli(["openclaw", "config", "get", _KUNCI_ALLOWLIST], 30)
-    if hasil.returncode != 0:
-        pesan = (hasil.stderr or "") + "\n" + (hasil.stdout or "")
-        if _TIDAK_ADA.search(pesan):
-            return []
-        raise RuntimeError(_baris_terakhir(hasil.stderr, hasil.stdout))
-    nilai = _urai_json(hasil.stdout)
-    if isinstance(nilai, dict) and "value" in nilai:
-        nilai = nilai["value"]
+    nilai = os.environ.get(_KUNCI_ALLOWLIST)
     if nilai is None:
+        try:
+            nilai = _nilai_env_file(_KUNCI_ALLOWLIST)
+        except (OSError, UnicodeDecodeError) as e:
+            raise RuntimeError(samarkan_teks(f"{ENV_FILE} tidak terbaca: {e}"))
+    if not nilai:
         return []
-    if isinstance(nilai, str):
-        return [nilai]
-    if not isinstance(nilai, list):
-        raise RuntimeError(f"allowFrom bukan daftar ({type(nilai).__name__})")
-    return nilai
+    return [e for e in (x.strip() for x in nilai.split(",")) if e]
 
 
 def kirim(nomor, teks):
     """Kirim `teks` ke `nomor` lewat WhatsApp. Gagal (exit ≠ 0 / timeout) -> RuntimeError (tersamar)."""
-    hasil = _jalankan_cli(["openclaw", "message", "send", "--channel", "whatsapp",
-                           "--target", nomor, "--message", teks], 60)
+    tujuan = f"whatsapp:{nomor.lstrip('+')}@s.whatsapp.net"
+    hasil = _jalankan_cli(["hermes", "send", "--to", tujuan, teks], 60)
     if hasil.returncode != 0:
         raise RuntimeError(_baris_terakhir(hasil.stderr, hasil.stdout))
 

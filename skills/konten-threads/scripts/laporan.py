@@ -174,7 +174,7 @@ def pesan_galat(e: Exception) -> str:
     t = str(e)
     if "threads_manage_insights" in t or "permission" in t.lower() or '"code":10' in t:
         return ("Token belum punya izin threads_manage_insights. Tambahkan izin itu di aplikasi Meta, "
-                "buat token baru, lalu isi ulang di ~/.openclaw/.env.")
+                "buat token baru, lalu isi ulang di ~/.hermes/.env.")
     return t
 
 

@@ -3,7 +3,7 @@
 #   jalankan <nama_skrip> [argumen...]     contoh: jalankan antrian status
 # Lokasi venv bisa diganti lewat env KONTEN_VENV.
 set -euo pipefail
-VENV="${KONTEN_VENV:-/home/openclaw/projects/threads/venv}"
+VENV="${KONTEN_VENV:-$HOME/projects/threads/venv}"
 PY=""
 for c in "$VENV/bin/python" "$VENV/.venv/bin/python" "$VENV/venv/bin/python" "$VENV/env/bin/python"; do
   if [ -x "$c" ]; then PY="$c"; break; fi

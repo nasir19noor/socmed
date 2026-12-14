@@ -11,7 +11,7 @@ from conftest import queue_dir
 
 def test_data_dir_sementara():
     assert Path(os.environ["KONTEN_DATA_DIR"]) == antrian.DATA
-    assert ".openclaw" not in str(antrian.DATA)
+    assert ".hermes" not in str(antrian.DATA)
 
 
 def test_queue_dir_mengganti_dan_memulihkan_data():

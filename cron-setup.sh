@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mendaftarkan cron job konten Threads/Instagram di OpenClaw (zona waktu WIB). Semua konten dibuat dan
+# Mendaftarkan cron job konten Threads/Instagram di Hermes Agent (zona waktu WIB). Semua konten dibuat dan
 # diposting otomatis tanpa usulan: job "buat" sebelum jam tayang membuat & menyimpan konten (Mode 6; 60 menit
 # sebelumnya untuk format panjang, 30 menit untuk pendek), job posting di jam tayangnya memposting dan
 # mengirim tautannya ke Telegram.
@@ -9,11 +9,11 @@
 #     ig10 10.00 <- jam08 Deep Dive (panjang, carousel; dibuat 09.00)
 #     ig19 19.00 <- jam16 Kisah Nyata (panjang, carousel; dibuat 18.00)
 #     -> 2 job buat (Mode 6) + 2 job instagram (Mode 7)
-#     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.openclaw/.env
+#     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.hermes/.env
 #     (rubrik lain - Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, Berita - tidak dipublikasikan)
 #   laporan mingguan Minggu 21.00                                                 -> 1
 #   sapa pagi 07.00 setiap hari: `jalankan sapa` mengirim "[LANTIP] Selamat pagi, ada yang bisa dibantu"
-#     ke setiap nomor di channels.whatsapp.allowFrom (dibaca tiap pagi; sekali per nomor per hari) -> 1
+#     ke setiap nomor di WHATSAPP_ALLOWED_USERS (dibaca tiap pagi; sekali per nomor per hari) -> 1
 # Total 6 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 per slot Instagram + 1 + 1).
 # Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel` dan `antrian.py cron-ig`), satu sumber
 # dengan antrian.JADWAL / JADWAL_IG / RUBRIK / jam_buat. Slot Instagram dari akun yang masih aktif di Threads
@@ -21,7 +21,10 @@
 #
 #   bash cron-setup.sh          daftarkan (jangan diulang: job akan dobel)
 #   bash cron-setup.sh reset    hapus SEMUA job yang namanya diawali "Threads ", lalu daftarkan ulang
-#                               (job bawaan OpenClaw seperti Heartbeat tidak disentuh)
+#                               (job Hermes lain yang namanya tidak diawali "Threads " tidak disentuh)
+#
+# Job cron Hermes dijalankan oleh gateway (`hermes gateway` harus hidup). Hasil setiap job dikirim ke
+# Telegram lewat --deliver telegram:<chat id>.
 set -euo pipefail
 BAGIAN="${1:-}"
 if [[ -n "$BAGIAN" && "$BAGIAN" != reset ]]; then
@@ -30,15 +33,15 @@ if [[ -n "$BAGIAN" && "$BAGIAN" != reset ]]; then
 fi
 
 # Semua hasil job (tautan posting, error, laporan mingguan) hanya ke Telegram: THREADS_TELEGRAM (chat id
-# pemilik dengan bot OpenClaw) di ~/.openclaw/.env, tidak ditulis di repo. WhatsApp tetap untuk perintah pemilik.
-ENV_FILE="$HOME/.openclaw/.env"
+# pemilik dengan bot Telegram Hermes) di ~/.hermes/.env, tidak ditulis di repo. WhatsApp tetap untuk perintah pemilik.
+ENV_FILE="$HOME/.hermes/.env"
 TELEGRAM="$( (grep -E '^THREADS_TELEGRAM=' "$ENV_FILE" 2>/dev/null || true) | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
 if ! [[ "$TELEGRAM" =~ ^-?[0-9]{5,20}$ ]]; then
   echo "THREADS_TELEGRAM belum diisi dengan benar di $ENV_FILE (chat id Telegram, mis. THREADS_TELEGRAM=123456789)" >&2
   exit 1
 fi
 TZ_ID="Asia/Jakarta"
-SKRIP="~/.openclaw/workspace/skills/konten-threads/scripts/jalankan"
+SKRIP="~/.hermes/skills/konten-threads/scripts/jalankan"
 
 # Slot, jam, dan format dari antrian.py — dibaca SEBELUM reset menghapus apa pun.
 # cron-tabel boleh kosong (semua akun NONAKTIF di Threads); baris yang ada harus 8 kolom.
@@ -74,34 +77,36 @@ done <<< "$TABEL_IG_SEMUA"
 N_IG="$(grep -c . <<< "$TABEL_IG" || true)"
 N_JOB=$((N_SLOT * 2 + N_IG_BUAT + N_IG + 2))
 
-# ID semua job yang namanya diawali "Threads ". Format JSON `cron list` tidak didokumentasikan, jadi
-# diterima larik langsung atau objek berisi larik (jobs/items/data/automations); teks lain sebelum
-# JSON (spanduk CLI) dilewati. Format tak dikenal -> berhenti, agar tidak ada job dobel.
+# ID semua job yang namanya diawali "Threads ". `hermes cron list` tidak punya keluaran JSON, jadi dibaca
+# langsung dari ~/.hermes/cron/jobs.json ({"jobs": [...]}; larik langsung juga diterima). File tidak ada =
+# belum ada job. Format tak dikenal -> berhenti, agar tidak ada job dobel.
+JOBS_FILE="${HERMES_HOME:-$HOME/.hermes}/cron/jobs.json"
 id_job_threads() {
-  openclaw cron list --all --json | python3 -c '
-import json, sys
-teks = sys.stdin.read()
-awal = min([i for i in (teks.find("["), teks.find("{")) if i >= 0], default=-1)
-if awal < 0:
-    sys.exit("cron list --json tidak berisi JSON")
-d, _ = json.JSONDecoder().raw_decode(teks[awal:])
+  python3 - "$JOBS_FILE" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+if not os.path.exists(p):
+    sys.exit(0)
+with open(p, encoding="utf-8") as f:
+    teks = f.read().strip()
+d = json.loads(teks) if teks else []
 if isinstance(d, dict):
-    d = next((d[k] for k in ("jobs", "items", "data", "automations") if isinstance(d.get(k), list)), None)
-if not isinstance(d, list):
-    sys.exit("format JSON cron list tidak dikenal")
+    d = d.get("jobs")
+if not isinstance(d, list) or not all(isinstance(j, dict) for j in d):
+    sys.exit(f"format {p} tidak dikenal")
 for j in d:
-    nama = str(j.get("name") or j.get("displayName") or "")
-    jid = j.get("id") or j.get("jobId")
+    nama = str(j.get("name") or "")
+    jid = j.get("id")
     if jid and nama.startswith("Threads "):
         print(jid)
-'
+PY
 }
 
 if [[ "$BAGIAN" == reset ]]; then
   IDS="$(id_job_threads)"
   N=0
   for ID in $IDS; do
-    openclaw cron remove "$ID"
+    hermes cron remove "$ID"
     N=$((N + 1))
   done
   echo "Dihapus: $N job Threads."
@@ -113,20 +118,18 @@ if [[ "$BAGIAN" == reset ]]; then
   fi
 fi
 
-openclaw config set cron.enabled true
-
 # Per slot Threads aktif: "buat" (Mode 6, rubrik dibaca agen lewat `antrian rubrik`) lalu "posting" (Mode 3).
 # Hari "*" = setiap hari; angka = slot mingguan (0 = Minggu … 6 = Sabtu).
 while read -r AKUN SLOT MENIT JAM_BUAT MENIT_POST JAM HARI FORMAT; do
   [[ -z "${AKUN:-}" ]] && continue
-  openclaw cron add --name "Threads buat $SLOT" --cron "$MENIT $JAM_BUAT * * $HARI" --tz "$TZ_ID" \
-    --session isolated \
-    --message "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$SLOT ($FORMAT, posting $(printf %02d.%02d "$JAM" "$MENIT_POST") WIB). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $SLOT . Tanpa usulan ke WhatsApp." \
-    --announce --channel telegram --to "$TELEGRAM"
-  openclaw cron add --name "Threads posting $SLOT" --cron "$MENIT_POST $JAM * * $HARI" --tz "$TZ_ID" \
-    --session isolated --light-context \
-    --message "Jalankan skill konten-threads Mode 3: $SKRIP post_threads --slot $SLOT . Laporkan hasilnya singkat (tautan postingan, atau alasan tidak diposting)." \
-    --announce --channel telegram --to "$TELEGRAM"
+  hermes cron create "$MENIT $JAM_BUAT * * $HARI" \
+    "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$SLOT ($FORMAT, posting $(printf %02d.%02d "$JAM" "$MENIT_POST") WIB). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $SLOT . Tanpa usulan ke WhatsApp." \
+    --name "Threads buat $SLOT" --timezone "$TZ_ID" --skill konten-threads \
+    --deliver "telegram:$TELEGRAM"
+  hermes cron create "$MENIT_POST $JAM * * $HARI" \
+    "Jalankan skill konten-threads Mode 3: $SKRIP post_threads --slot $SLOT . Laporkan hasilnya singkat (tautan postingan, atau alasan tidak diposting)." \
+    --name "Threads posting $SLOT" --timezone "$TZ_ID" --skill konten-threads \
+    --deliver "telegram:$TELEGRAM"
 done <<< "$TABEL"
 
 # Per slot Instagram: "buat" untuk slot khusus Instagram (akun NONAKTIF di Threads; konten disimpan dengan
@@ -135,29 +138,29 @@ done <<< "$TABEL"
 while read -r AKUN SLOT DARI MENIT JAM MENIT_BUAT JAM_BUAT FORMAT; do
   [[ -z "${AKUN:-}" ]] && continue
   if [[ "$JAM_BUAT" != "-" ]]; then
-    openclaw cron add --name "Threads buat $DARI" --cron "$MENIT_BUAT $JAM_BUAT * * *" --tz "$TZ_ID" \
-      --session isolated \
-      --message "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$DARI ($FORMAT, tayang Instagram $(printf %02d.%02d "$JAM" "$MENIT") WIB, $SLOT; tidak ke Threads). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $DARI . Tanpa usulan ke WhatsApp." \
-      --announce --channel telegram --to "$TELEGRAM"
+    hermes cron create "$MENIT_BUAT $JAM_BUAT * * *" \
+      "Jalankan skill konten-threads Mode 6: akun=$AKUN, slot=$DARI ($FORMAT, tayang Instagram $(printf %02d.%02d "$JAM" "$MENIT") WIB, $SLOT; tidak ke Threads). Baca rubriknya dulu: $SKRIP antrian rubrik --slot $DARI . Tanpa usulan ke WhatsApp." \
+      --name "Threads buat $DARI" --timezone "$TZ_ID" --skill konten-threads \
+      --deliver "telegram:$TELEGRAM"
   fi
-  openclaw cron add --name "Threads instagram $SLOT" --cron "$MENIT $JAM * * *" --tz "$TZ_ID" \
-    --session isolated --light-context \
-    --message "Jalankan skill konten-threads Mode 7: $SKRIP post_instagram --dari $DARI . Laporkan hasilnya singkat (tautan Instagram, atau alasan tidak diposting)." \
-    --announce --channel telegram --to "$TELEGRAM"
+  hermes cron create "$MENIT $JAM * * *" \
+    "Jalankan skill konten-threads Mode 7: $SKRIP post_instagram --dari $DARI . Laporkan hasilnya singkat (tautan Instagram, atau alasan tidak diposting)." \
+    --name "Threads instagram $SLOT" --timezone "$TZ_ID" --skill konten-threads \
+    --deliver "telegram:$TELEGRAM"
 done <<< "$TABEL_IG"
 
 # ---- Laporan mingguan (Minggu 21.00 WIB, setelah posting terakhir) ----
-openclaw cron add --name "Threads laporan mingguan" --cron "0 21 * * 0" --tz "$TZ_ID" \
-  --session isolated \
-  --message "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun (Threads aktif dan Instagram), satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya bila ada bagian Threads." \
-  --announce --channel telegram --to "$TELEGRAM"
+hermes cron create "0 21 * * 0" \
+  "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun (Threads aktif dan Instagram), satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya bila ada bagian Threads." \
+  --name "Threads laporan mingguan" --timezone "$TZ_ID" --skill konten-threads \
+  --deliver "telegram:$TELEGRAM"
 
 # ---- Sapa pagi (07.00 WIB): skrip yang mengirim, agen hanya menjalankannya sekali ----
-openclaw cron add --name "Threads sapa pagi" --cron "0 7 * * *" --tz "$TZ_ID" \
-  --session isolated --light-context \
-  --message "Jalankan perintah ini sekali: $SKRIP sapa . Jangan mengirim pesan WhatsApp sendiri dan jangan menjalankan mode konten apa pun. Balas hanya dengan baris ringkasan dari skrip." \
-  --announce --channel telegram --to "$TELEGRAM"
+hermes cron create "0 7 * * *" \
+  "Jalankan perintah ini sekali: $SKRIP sapa . Jangan mengirim pesan WhatsApp sendiri dan jangan menjalankan mode konten apa pun. Balas hanya dengan baris ringkasan dari skrip." \
+  --name "Threads sapa pagi" --timezone "$TZ_ID" \
+  --deliver "telegram:$TELEGRAM"
 
-openclaw cron list
+hermes cron list
 UJI="$( (awk 'NF { print $2; exit }' <<< "$TABEL"; awk 'NF && $7 != "-" { print $3; exit }' <<< "$TABEL_IG") | head -1)"
-echo "Selesai: $N_JOB job Threads. Uji: openclaw cron run <id \"Threads buat ${UJI:-jam08}\">, lalu jalankan antrian status."
+echo "Selesai: $N_JOB job Threads. Uji: hermes cron run \"Threads buat ${UJI:-jam08}\", lalu jalankan antrian status."
