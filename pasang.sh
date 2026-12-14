@@ -21,7 +21,11 @@ AGENTS="$HERMES/SOUL.md"
 AWAL="<!-- konten-threads: awal -->"
 AKHIR="<!-- konten-threads: akhir -->"
 
-PEMILIK="$(grep -E '^THREADS_PEMILIK=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
+if [ ! -f "$ENV_FILE" ]; then
+  echo "$ENV_FILE belum ada. Pindahkan variabel dari ~/.openclaw/.env ke sana (lihat env.example)." >&2
+  exit 1
+fi
+PEMILIK="$( (grep -E '^THREADS_PEMILIK=' "$ENV_FILE" 2>/dev/null || true) | tail -1 | cut -d= -f2- | tr -d '"'"'"' ')"
 if ! [[ "$PEMILIK" =~ ^\+[0-9]{9,15}$ ]]; then
   echo "THREADS_PEMILIK belum diisi dengan benar di $ENV_FILE (mis. THREADS_PEMILIK=+62812xxxxxxx)" >&2
   exit 1
