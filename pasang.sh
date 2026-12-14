@@ -72,7 +72,7 @@ fi
 {
   echo ""
   echo "$AWAL"
-  sed "s/{{PEMILIK}}/$PEMILIK/g" "$REPO/AGENTS-tambahan.md"
+  sed -e "s/{{PEMILIK}}/$PEMILIK/g" -e "s/{{TELEGRAM}}/$TELEGRAM/g" "$REPO/AGENTS-tambahan.md"
   echo "$AKHIR"
 } >> "$AGENTS"
 

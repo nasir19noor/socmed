@@ -52,7 +52,8 @@ except Exception:  # pragma: no cover
 
 # Jadwal posting otomatis per akun: slot -> jam (WIB).
 JADWAL = {
-    "bisnis": {f"jam{j:02d}": f"{j:02d}:00" for j in range(8, 21, 2)},  # @lantip.ai.id, 7×/hari
+    # @lantip.ai.id: 7 slot Threads (jam08…jam20) + 2 slot Berita AI khusus Instagram dengan tinjauan (TINJAU)
+    "bisnis": {**{f"jam{j:02d}": f"{j:02d}:00" for j in range(8, 21, 2)}, "ai1": "12:00", "ai2": "15:00"},
     # @nasir19noor: 5 slot harian + 1 slot mingguan per hari (HARI) — 6×/hari
     "utama": {"u09": "09:00", "u1230": "12:30", "u15": "15:00", "u17": "17:00", "u1930": "19:30",
               "usen": "10:30", "usel": "10:30", "urab": "10:30", "ukam": "10:20", "ujum": "09:40",
@@ -98,6 +99,15 @@ RUBRIK = {
     "jam20": {"nama": "Berita", "format": "pendek", "visual": "tanpa", "wajib": ["tautan", "sumber"], "ingat": 7,
               "isi": "berita teknologi ≤ 24 jam terakhir dari media kredibel: ringkas, kenapa penting, lalu URL "
                      "berita yang benar-benar dibaca. Tanpa gambar"},
+    # Berita AI (pipeline konten, TINJAU): dua draf berbeda tiap pagi, dikirim ke Telegram untuk disetujui.
+    "ai1": {"nama": "Berita AI", "format": "panjang", "visual": "bebas", "wajib": ["sumber"], "ingat": 7,
+            "isi": "carousel berita AI terbaru (≤ 24 jam) dari media kredibel atau rilis resmi (blog/makalah/"
+                   "pengumuman produk): apa yang terjadi, kenapa penting, dampak/contoh pemakaian, dan apa yang "
+                   "perlu diperhatikan. Berita yang berbeda dari ai2 hari ini; bukan rumor atau bocoran"},
+    "ai2": {"nama": "Berita AI", "format": "panjang", "visual": "bebas", "wajib": ["sumber"], "ingat": 7,
+            "isi": "carousel berita AI terbaru (≤ 24 jam), berita KEDUA hari ini — berbeda dari ai1 (perusahaan/"
+                   "topik lain bila bisa): apa yang terjadi, kenapa penting, dampak/contoh pemakaian, dan apa yang "
+                   "perlu diperhatikan; bukan rumor atau bocoran"},
     # @nasir19noor. boleh_pendek: utas panjang boleh jadi 1 postingan bila bahannya memang sedikit.
     "u09": {"nama": "Berita & Dampak", "format": "panjang", "boleh_pendek": True, "visual": "tanpa",
             "wajib": ["tautan", "sumber"], "ingat": 7,
@@ -169,12 +179,21 @@ NONAKTIF = {"utama", "bisnis"}
 # tidak dipublikasikan.
 JADWAL_IG = {
     "ig10": {"dari": "jam08", "jam": "10:00"},  # Deep Dive     -> carousel
+    "ig12": {"dari": "ai1", "jam": "12:00"},    # Berita AI 1   -> carousel, hanya bila disetujui di Telegram
+    "ig15": {"dari": "ai2", "jam": "15:00"},    # Berita AI 2   -> carousel, hanya bila disetujui di Telegram
     "ig19": {"dari": "jam16", "jam": "19:00"},  # Kisah Nyata   -> carousel
 }
+# Pipeline konten dengan tinjauan: slot khusus Instagram (tidak pernah ke Threads, walau akunnya aktif lagi) yang
+# drafnya dibuat sekaligus oleh satu job pagi (JAM_TINJAU, Mode 9), dikirim ke Telegram dengan tombol
+# Setuju / Revisi / Buang, dan baru diposting di jam JADWAL_IG-nya bila pemilik menyetujui. Bukan slot OTOMATIS.
+TINJAU = ("ai1", "ai2")
+JAM_TINJAU = "08:00"
 # Tiap slot sumber hanya untuk satu slot IG (agar jam_tayang tidak ambigu) dan harus slot terjadwal.
 _dari_ig = [j["dari"] for j in JADWAL_IG.values()]
 if len(set(_dari_ig)) != len(_dari_ig) or not set(_dari_ig) <= set(SLOT):
     raise SystemExit(f"JADWAL_IG tidak sah: slot sumber harus unik dan ada di JADWAL ({_dari_ig})")
+if not set(TINJAU) <= set(_dari_ig):
+    raise SystemExit(f"TINJAU tidak sah: setiap slot tinjauan harus menjadi sumber JADWAL_IG ({TINJAU})")
 del _dari_ig
 # Akun slot manual bila pemilik tidak menyebut akun: utama, atau akun aktif pertama bila utama nonaktif.
 # None: tidak ada akun Threads aktif (simpan slot manual ditolak).
@@ -189,8 +208,9 @@ def ig_dari(slot: str):
 
 
 def slot_ig_saja(slot: str) -> bool:
-    """Slot terjadwal milik akun nonaktif di Threads yang tetap dibuat untuk Instagram saja."""
-    return bool(slot in SLOT and AKUN_SLOT[slot] in NONAKTIF and ig_dari(slot))
+    """Slot terjadwal khusus Instagram: slot tinjauan (TINJAU), atau slot akun nonaktif di Threads yang tetap
+    dibuat untuk Instagram."""
+    return bool(slot in SLOT and ig_dari(slot) and (slot in TINJAU or AKUN_SLOT[slot] in NONAKTIF))
 
 
 def jam_tayang(slot: str) -> str:
@@ -205,7 +225,10 @@ def ig_terkunci(s: dict) -> bool:
 
 def jam_buat(slot: str) -> str:
     """Jam cron pembuat konten slot otomatis: 60 menit sebelum posting (jam_tayang) untuk utas panjang (riset
-    lebih lama), 30 menit untuk pendek. cron-setup.sh membaca jam ini lewat `antrian cron-tabel`/`cron-ig`."""
+    lebih lama), 30 menit untuk pendek. Slot tinjauan: JAM_TINJAU (satu job untuk semua drafnya).
+    cron-setup.sh membaca jam ini lewat `antrian cron-tabel`/`cron-ig`/`cron-tinjau`."""
+    if slot in TINJAU:
+        return JAM_TINJAU
     j, m = map(int, jam_tayang(slot).split(":"))
     t = j * 60 + m - (60 if slot in SLOT_PANJANG else 30)
     return f"{t // 60:02d}:{t % 60:02d}"
@@ -478,6 +501,8 @@ def cmd_simpan(a):
     otomatis = slot_otomatis(a.slot)
     if otomatis and len(opsi) != 1:
         sys.exit(f"Slot {a.slot} otomatis (akun {a.akun}, tanpa usulan): simpan tepat 1 opsi, bukan {len(opsi)}.")
+    if a.slot in TINJAU and len(opsi) != 1:
+        sys.exit(f"Slot {a.slot} = satu draf untuk ditinjau di Telegram: simpan tepat 1 opsi, bukan {len(opsi)}.")
     with kunci(a.tanggal):
         d = muat(a.tanggal)
         lama = d["slot"].get(a.slot, {})
@@ -495,6 +520,9 @@ def cmd_simpan(a):
         tulis(d)
     if otomatis:
         print(f"Tersimpan & disetujui otomatis: {a.tanggal} slot {a.slot} (akun {a.akun}), posting {jam_slot(a.slot)}.")
+    elif a.slot in TINJAU:
+        print(f"Draf tersimpan: {a.tanggal} slot {a.slot} (akun {a.akun}), menunggu persetujuan di Telegram; "
+              f"tayang {jam_slot(a.slot)} bila disetujui.")
     else:
         print(f"Tersimpan: {a.tanggal} slot {a.slot} (akun {a.akun}), {len(opsi)} opsi.")
 
@@ -507,7 +535,17 @@ def pesan_ig_terkunci(slot: str, s: dict, aksi: str) -> str:
 
 
 def slot_otomatis(slot: str) -> bool:
-    return slot in SLOT and AKUN_SLOT[slot] in OTOMATIS
+    return slot in SLOT and AKUN_SLOT[slot] in OTOMATIS and slot not in TINJAU
+
+
+def tayang_lewat(slot: str, tanggal: str, sekarang: dt.datetime = None) -> bool:
+    """Jam tayang slot IG saja pada `tanggal` sudah lewat (job Instagram-nya sudah berjalan)."""
+    if not slot_ig_saja(slot):
+        return False
+    sekarang = sekarang or dt.datetime.now(WIB)
+    j, m = map(int, jam_tayang(slot).split(":"))
+    jadwal = dt.datetime.combine(dt.date.fromisoformat(tanggal), dt.time(j, m), tzinfo=WIB)
+    return sekarang >= jadwal
 
 
 def ambil_slot(d, slot):
@@ -549,6 +587,8 @@ def cmd_setujui(a):
         s = ambil_slot(d, a.slot)
         if s["status"] == "terposting":
             sys.exit(f"Slot {a.slot} sudah terposting.")
+        if ig_terkunci(s):
+            sys.exit(pesan_ig_terkunci(a.slot, s, "disetujui ulang"))
         if sedang_diposting(s):
             sys.exit(f"Slot {a.slot} sedang diposting (sejak {s.get('mulai_posting')}).")
         if not 1 <= a.opsi <= len(s["opsi"]):
@@ -561,6 +601,10 @@ def cmd_setujui(a):
             s["jadwal"] = a.jadwal
         tulis(d)
     print(f"Disetujui: slot {a.slot} opsi {a.opsi}, posting {jam_slot(a.slot, s)}.")
+    if tayang_lewat(a.slot, a.tanggal):
+        # Job Instagram slot ini sudah berjalan (dan melewatinya karena belum disetujui): posting sekarang.
+        print(f"TAYANG_LEWAT: jam {jam_tayang(a.slot)} WIB sudah lewat — posting sekarang: "
+              f"jalankan post_instagram --dari {a.slot} --tanggal {a.tanggal}")
 
 
 def cmd_skip(a):
@@ -592,9 +636,11 @@ def cmd_status(a):
         jam = (f"{jam_tayang(sl)} WIB, Instagram {ig_dari(sl)}" if slot_ig_saja(sl) else jam_slot(sl, s))
         if not s:
             print(f"- {sl} ({jam}): [{AKUN_SLOT[sl]}] belum ada "
-                  f"{'konten' if slot_ig_saja(sl) else 'usulan'}")
+                  f"{'draf' if sl in TINJAU else 'konten' if slot_ig_saja(sl) else 'usulan'}")
             continue
         info = f"[{akun_slot(s)}] " + s["status"]
+        if sl in TINJAU and s["status"] == "menunggu":
+            info += f" persetujuan Telegram ({s['opsi'][0].get('topik', '') if s.get('opsi') else ''})"
         if s.get("disetujui"):
             info += f" (opsi {s['disetujui']}: {s['opsi'][s['disetujui'] - 1].get('topik', '')})"
         if s.get("tautan"):
@@ -651,7 +697,7 @@ def cmd_cron_tabel(a):
     """Untuk cron-setup.sh, satu slot per baris:
     akun slot menit_buat jam_buat menit_posting jam_posting hari(cron: * atau 0–6) format"""
     for sl, jam in SLOT.items():
-        if AKUN_SLOT[sl] in NONAKTIF:
+        if AKUN_SLOT[sl] in NONAKTIF or sl in TINJAU:
             continue
         jb = jam_buat(sl)
         print(AKUN_SLOT[sl], sl, int(jb[3:]), int(jb[:2]), int(jam[3:]), int(jam[:2]), HARI.get(sl, "*"),
@@ -662,15 +708,23 @@ def cmd_cron_ig(a):
     """Untuk cron-setup.sh, satu slot Instagram (JADWAL_IG) per baris, termasuk sumber milik akun NONAKTIF:
     akun slot_ig slot_sumber menit jam menit_buat jam_buat format
     menit_buat jam_buat = jam job pembuat konten slot IG saja (akun sumber NONAKTIF di Threads); `- -` bila
-    akun sumber aktif di Threads (cross-post: job pembuatnya sudah ada dari cron-tabel)."""
+    akun sumber aktif di Threads (cross-post: job pembuatnya sudah ada dari cron-tabel) atau slot tinjauan
+    (drafnya dibuat job `cron-tinjau`)."""
     for ig, j in JADWAL_IG.items():
         dari = j["dari"]
         akun = AKUN_SLOT[dari]
         buat = ("-", "-")
-        if akun in NONAKTIF:
+        if akun in NONAKTIF and dari not in TINJAU:
             jb = jam_buat(dari)
             buat = (int(jb[3:]), int(jb[:2]))
         print(akun, ig, dari, int(j["jam"][3:]), int(j["jam"][:2]), *buat, RUBRIK[dari]["format"])
+
+
+def cmd_cron_tinjau(a):
+    """Untuk cron-setup.sh, satu baris job pembuat draf tinjauan (Mode 9), atau kosong bila TINJAU kosong:
+    akun menit jam slot1,slot2,…"""
+    if TINJAU:
+        print(AKUN_SLOT[TINJAU[0]], int(JAM_TINJAU[3:]), int(JAM_TINJAU[:2]), ",".join(TINJAU))
 
 
 def cmd_ig_ulang(a):
@@ -710,7 +764,8 @@ def baris_jadwal_ig(akun: str) -> list:
         if AKUN_SLOT[dari] != akun:
             continue
         r = RUBRIK[dari]
-        buat = f"dibuat {jam_buat(dari)}" if slot_ig_saja(dari) else "cross-post setelah terposting di Threads"
+        buat = (f"draf {jam_buat(dari)}, tayang bila disetujui di Telegram" if dari in TINJAU else
+                f"dibuat {jam_buat(dari)}" if slot_ig_saja(dari) else "cross-post setelah terposting di Threads")
         hasil.append(f"  {ig} {j['jam']} ← {dari} {r['nama']} {r['format']}, {buat}")
     return hasil
 
@@ -729,6 +784,8 @@ def cmd_jadwal(a):
         if ig:
             print("  Instagram:\n" + "\n".join(ig))
         for s, j in slot.items():
+            if s in TINJAU:
+                continue  # khusus Instagram, sudah tercantum di baris Instagram
             r = RUBRIK[s]
             hari = NAMA_HARI[HARI[s]] if s in HARI else "setiap hari"
             fmt = r["format"] + ("/pendek" if r.get("boleh_pendek") else "")
@@ -854,6 +911,7 @@ def main():
     p.set_defaults(fn=cmd_rubrik)
     p = sub.add_parser("cron-tabel"); p.set_defaults(fn=cmd_cron_tabel)
     p = sub.add_parser("cron-ig"); p.set_defaults(fn=cmd_cron_ig)
+    p = sub.add_parser("cron-tinjau"); p.set_defaults(fn=cmd_cron_tinjau)
     p = sub.add_parser("ig-ulang"); p.add_argument("--slot", required=True, type=slot_type)
     p.add_argument("--tanggal", default=hari_ini()); p.set_defaults(fn=cmd_ig_ulang)
     a = ap.parse_args()

@@ -153,6 +153,9 @@ def tolak_nonaktif(slot, pra):
     if akun in antrian.NONAKTIF:
         print(f"Slot {slot} untuk akun {akun} yang nonaktif di Threads (antrian.NONAKTIF), tidak diposting.")
         sys.exit(2)
+    if slot in antrian.TINJAU:
+        print(f"Slot {slot} khusus Instagram (antrian.TINJAU), tidak diposting ke Threads.")
+        sys.exit(2)
 
 
 def jalankan(slot, tanggal, dry):

@@ -2,11 +2,13 @@
 
 > **Current state: Instagram only.** Threads disabled both accounts permanently, so
 > `antrian.NONAKTIF = {"utama", "bisnis"}` and nothing is posted to Threads. @lantip.ai.id
-> (`bisnis`) publishes two posts per day, created for and posted only to Instagram
+> (`bisnis`) publishes two automatic posts per day, created for and posted only to Instagram
 > (`antrian.JADWAL_IG`, see "Instagram" below): 10:00 Deep Dive (`jam08`) and 19:00 Kisah
-> Nyata (`jam16`), both carousels. Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
+> Nyata (`jam16`), both carousels — plus up to two **Berita AI** carousels (`ai1` 12:00,
+> `ai2` 15:00) drafted at 08:00 and posted only if the owner taps Setuju in Telegram (see
+> "Berita AI pipeline" below). Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
 > Berita are not published anywhere. A daily 07:00 WhatsApp greeting goes to every
-> number in Hermes's `WHATSAPP_ALLOWED_USERS` (see "Greeting" below). Cron = **6 jobs**. After merging a change
+> number in Hermes's `WHATSAPP_ALLOWED_USERS` (see "Greeting" below). Cron = **9 jobs**. After merging a change
 > like this (including the greeting), the owner runs **Actions → Deploy konten-threads → Run workflow** with
 > **reset_cron** ticked once; a push alone never touches cron, so the old jobs would keep running.
 >
@@ -51,8 +53,9 @@ skills/konten-threads/          the Hermes skill — copied to ~/.hermes/skills/
   scripts/post_instagram.py     posts to Instagram: one image (short rubric) or a carousel (long rubric)
   templates/carousel.html       1080×1350 Instagram slide (sampul / isi / penutup / gambar)
   scripts/sapa.py               07:00 WhatsApp greeting to every number in WHATSAPP_ALLOWED_USERS
+  scripts/telegram.py           Berita AI draft previews + Setuju/Revisi/Buang reply keyboard via the Bot API
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
-cron-setup.sh                   registers the Hermes cron jobs (WIB; currently 6)
+cron-setup.sh                   registers the Hermes cron jobs (WIB; currently 9)
 tests/                          pytest + Hypothesis suite (run on a dev machine, not the host)
 AGENTS-tambahan.md              "threads" trigger rule; pasang.sh puts it in ~/.hermes/SOUL.md
 env.example                     variables for ~/.hermes/.env
@@ -98,7 +101,8 @@ every update.
 ## How it works
 
 **Modes** (SKILL.md; Mode 7 = Instagram, see "Instagram" below; Mode 8 =
-morning greeting, see "Greeting"):
+morning greeting, see "Greeting"; Mode 9 = Berita AI drafts reviewed in
+Telegram, see "Berita AI pipeline"):
 1. **Proposals** — only for owner requests ("buatkan konten …") and manual
    slots: research on the account's theme, 2 options, visuals, `antrian
    simpan`, each option to WhatsApp, wait for `OK`. Scheduled slots of both
@@ -171,12 +175,14 @@ morning greeting, see "Greeting"):
    content rules apply (SKILL.md Mode 6), since nobody reviews before it
    goes live.
 
-**Cron** (`cron-setup.sh`): **6 jobs** (was 5, before that 11, before that 17): 2 "Threads buat <source
-slot>" (`jam08` 09:00, `jam16` 18:00), 2 "Threads instagram <ig slot>" (`ig10`
-10:00, `ig19` 19:00), the weekly report, and "Threads sapa pagi" (07:00, see
+**Cron** (`cron-setup.sh`): **9 jobs** (was 6, before that 5, 11, 17): 2 "Threads buat <source
+slot>" (`jam08` 09:00, `jam16` 18:00), "Threads berita AI" (08:00, Mode 9, drafts
+`ai1`+`ai2`), 4 "Threads instagram <ig slot>" (`ig10` 10:00, `ig12` 12:00, `ig15`
+15:00, `ig19` 19:00), the weekly report, and "Threads sapa pagi" (07:00, see
 "Greeting"). Names keep the
 `Threads ` prefix so `reset` removes jobs from every older version.
-`N_JOB = N_SLOT*2 + N_IG_BUAT + N_IG + 2` (report + greeting; 2 without IG env).
+`N_JOB = N_SLOT*2 + N_IG_BUAT + N_TINJAU + N_IG + 2` (report + greeting; 2 without IG env;
+`N_TINJAU` = 1 when `antrian cron-tinjau` prints a line and that account has IG env).
 
 `antrian.NONAKTIF = {"utama", "bisnis"}` means "disabled on Threads" (both
 accounts were disabled permanently by Threads): `cron-tabel` skips their
@@ -188,8 +194,9 @@ API call, `daftar_akun()` leaves them out of the Threads report, and
 default to `antrian.AKUN_MANUAL`, which is now `None`, so a manual `simpan`
 exits with "Tidak ada akun Threads aktif". JADWAL/RUBRIK/TEMA/OTOMATIS are
 unchanged, so re-enabling = remove the account from `NONAKTIF` + deploy with
-reset_cron (only `bisnis`: 18 jobs = 7 buat + 7 posting + 2 instagram
-cross-posts + report + greeting; both: 42). Threads slots, times, days and formats come from `python3
+reset_cron (only `bisnis`: 21 jobs = 7 buat + 7 posting + 2 instagram
+cross-posts + berita AI + 2 Berita AI instagram + report + greeting; both: 45 —
+`ai1`/`ai2` stay Instagram-only either way). Threads slots, times, days and formats come from `python3
 skills/konten-threads/scripts/antrian.py cron-tabel` (one line per slot:
 akun slot menit_buat jam_buat menit_posting jam_posting hari format;
 hari `*` or 0–6) and Instagram slots from `antrian.py cron-ig` (8 columns:
@@ -387,6 +394,39 @@ before `media_publish` removes `ig` (retryable, exit 1), during/after sets
 --slot S` clears it). Slides are deleted after a successful post (kept on
 dry-run/failure under `konten-threads/instagram/<date>_<slot>/`).
 
+**Berita AI pipeline** (`antrian.TINJAU = ("ai1", "ai2")`, `JAM_TINJAU =
+"08:00"`, `telegram.py`, SKILL.md Mode 9). `ai1`/`ai2` are `bisnis` slots in
+`JADWAL` (nominal times 12:00/15:00), rubric "Berita AI" (panjang carousel,
+`sumber` required, 7-day topic memory), and sources of `JADWAL_IG` `ig12`/`ig15`
+(an import-time check requires every `TINJAU` slot to be a `JADWAL_IG` source).
+Rules: `slot_ig_saja` is true for them **regardless of `NONAKTIF`** (never
+Threads: `cron-tabel` skips them, `post_threads.tolak_nonaktif` exits 2);
+`slot_otomatis` is false, so `simpan` stores them `menunggu` and requires
+exactly 1 option; `jam_buat` = `JAM_TINJAU`; `cron-ig` prints `- -` for their
+create time and `antrian cron-tinjau` prints one line `akun menit jam
+ai1,ai2` for the single "Threads berita AI" job. Approval reuses the queue:
+Setuju = `setujui --opsi 1`, Buang = `skip`, Revisi = `ganti` (drops approval
+back to `menunggu`). `post_instagram`/`klaim_ig` already refuse anything not
+`disetujui`, so the 12:00/15:00 jobs post only approved drafts. `setujui`
+refuses an `ig_terkunci` slot and, when `tayang_lewat(slot, tanggal)` (the IG
+time already passed), prints a `TAYANG_LEWAT: … jalankan post_instagram
+--dari aiN --tanggal …` line that tells the agent to post right away.
+`telegram.py` (stdlib; renders with `post_instagram.susun_slide/caption/render`
+into `instagram/<date>_<slot>/`, the same slides that will be posted) sends
+via the Bot API with `TELEGRAM_BOT_TOKEN` (Hermes's own bot) to
+`THREADS_TELEGRAM`: `sendMediaGroup` (or `sendPhoto` for 1 slide) + a caption
+message per pending draft, then one message with a **ReplyKeyboardMarkup**
+(`✅ Setuju aiN` / `✏️ Revisi aiN` / `🗑 Buang aiN`, one row per pending draft);
+`telegram tombol` resends it or sends `remove_keyboard` when nothing is
+pending. **Why a reply keyboard, not inline buttons:** a tap sends plain text
+that Hermes's gateway receives like any owner message (routed by the
+`AGENTS-tambahan.md` block in SOUL.md, which now also gets `{{TELEGRAM}}`
+filled), whereas inline `callback_query` updates would go to Hermes's own
+poller and never reach us; the script only sends and never calls
+`getUpdates`, so it does not fight the gateway. Approval comes only from the
+owner's Telegram chat; the agent must never approve a draft itself. Exit
+codes: 0 sent, 2 nothing pending, 1 error (token never in error text).
+
 **Greeting** (`sapa.py`, stdlib only, SKILL.md Mode 8). Cron "Threads sapa
 pagi" (`0 7 * * *` Asia/Jakarta, no skill attached, delivered to
 Telegram) tells the agent to run `jalankan sapa` once and reply
@@ -436,11 +476,13 @@ opted-in.
 - **Nothing is ever posted without the owner's explicit "OK".** The posting
   script enforces it (status must be `disetujui`); do not add a path around
   it.
-- **Only the owner's number may approve, revise, skip or trigger content.**
+- **Only the owner's number may approve, revise, skip or trigger content**
+  (and, for Berita AI drafts, only the owner's Telegram chat `THREADS_TELEGRAM`).
   Other allowlisted numbers can chat with the bot but must be refused for
   content commands.
-- **Channels.** WhatsApp is only the owner's command channel (wizard,
-  proposals, skip/revisi/OK, short replies). Every report — post links and
+- **Channels.** WhatsApp is the owner's command channel (wizard,
+  proposals, skip/revisi/OK, short replies); Telegram is where Berita AI
+  drafts are reviewed (Setuju/Revisi/Buang, Mode 9). Every report — post links and
   errors (Threads and Instagram, scheduled or manual), the weekly report —
   goes to Telegram only: cron jobs use `--deliver
   telegram:$THREADS_TELEGRAM` (the owner's chat id with the Hermes Telegram
@@ -513,7 +555,8 @@ KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_instagram --dari jam08 --dry-run
 KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_threads --slot jam08 --dry-run      # exits 2: nonaktif di Threads
 ./jalankan render_visual --kategori lokal --judul "Uji *visual*" --isi "Tes" --out /tmp/uji.png
 ./jalankan sapa --dry-run      # on the host: masked recipients + text, sends and logs nothing
+KONTEN_DATA_DIR=/tmp/antrian ./jalankan telegram draf --dry-run   # renders pending ai1/ai2 drafts, sends nothing
 ```
 
-`post_threads` without `--dry-run`, `sapa` without `--dry-run`, and anything with `hermes send` or `hermes cron create`, acts on the real account and real WhatsApp
+`post_threads` without `--dry-run`, `sapa` / `telegram` without `--dry-run`, and anything with `hermes send` or `hermes cron create`, acts on the real account and real WhatsApp
 numbers — do not run those to test.

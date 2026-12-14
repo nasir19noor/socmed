@@ -6,15 +6,18 @@
 #   Threads: NONAKTIF untuk kedua akun (antrian.NONAKTIF; utama dan bisnis dinonaktifkan permanen
 #            oleh Threads) -> cron-tabel kosong -> 0 job "Threads buat/posting" dari jadwal Threads
 #   Instagram @lantip.ai.id (antrian.JADWAL_IG), hanya ke Instagram, tidak ke Threads:
-#     ig10 10.00 <- jam08 Deep Dive (panjang, carousel; dibuat 09.00)
-#     ig19 19.00 <- jam16 Kisah Nyata (panjang, carousel; dibuat 18.00)
-#     -> 2 job buat (Mode 6) + 2 job instagram (Mode 7)
+#     ig10 10.00 <- jam08 Deep Dive (panjang, carousel; dibuat 09.00, otomatis)
+#     ig12 12.00 <- ai1 Berita AI (carousel; draf 08.00, tayang hanya bila disetujui di Telegram)
+#     ig15 15.00 <- ai2 Berita AI (carousel; draf 08.00, tayang hanya bila disetujui di Telegram)
+#     ig19 19.00 <- jam16 Kisah Nyata (panjang, carousel; dibuat 18.00, otomatis)
+#     -> 2 job buat (Mode 6) + 1 job berita AI (Mode 9, membuat kedua draf) + 4 job instagram (Mode 7)
 #     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.hermes/.env
 #     (rubrik lain - Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, Berita - tidak dipublikasikan)
 #   laporan mingguan Minggu 21.00                                                 -> 1
 #   sapa pagi 07.00 setiap hari: `jalankan sapa` mengirim "[LANTIP] Selamat pagi, ada yang bisa dibantu"
 #     ke setiap nomor di WHATSAPP_ALLOWED_USERS (dibaca tiap pagi; sekali per nomor per hari) -> 1
-# Total 6 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 per slot Instagram + 1 + 1).
+# Total 9 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 berita AI + 1 per slot Instagram
+# + 1 + 1).
 # Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel` dan `antrian.py cron-ig`), satu sumber
 # dengan antrian.JADWAL / JADWAL_IG / RUBRIK / jam_buat. Slot Instagram dari akun yang masih aktif di Threads
 # tetap cross-post (tanpa job buat sendiri; jam buat "-" di cron-ig).
@@ -75,7 +78,24 @@ while read -r AKUN SLOT DARI MENIT JAM MENIT_BUAT JAM_BUAT FORMAT; do
   fi
 done <<< "$TABEL_IG_SEMUA"
 N_IG="$(grep -c . <<< "$TABEL_IG" || true)"
-N_JOB=$((N_SLOT * 2 + N_IG_BUAT + N_IG + 2))
+# Pipeline Berita AI (antrian.TINJAU): satu job pagi membuat semua draf lalu mengirimnya ke Telegram.
+# Baris: akun menit jam slot1,slot2 (kosong = tidak ada slot tinjauan). Butuh IG_* akunnya, seperti slot IG lain.
+TINJAU_BARIS="$(python3 "$DIR/skills/konten-threads/scripts/antrian.py" cron-tinjau)"
+N_TINJAU=0
+if [[ -n "$TINJAU_BARIS" ]]; then
+  read -r T_AKUN T_MENIT T_JAM T_SLOT <<< "$TINJAU_BARIS"
+  if [[ -z "${T_SLOT:-}" ]]; then
+    echo "cron-tinjau bukan 4 kolom: $TINJAU_BARIS" >&2
+    exit 1
+  fi
+  AKHIRAN=""; [[ "$T_AKUN" != utama ]] && AKHIRAN="_${T_AKUN^^}"
+  if ada_env "IG_ACCESS_TOKEN$AKHIRAN" && ada_env "IG_USER_ID$AKHIRAN"; then
+    N_TINJAU=1
+  else
+    echo "Berita AI ($T_SLOT) dilewati: IG_ACCESS_TOKEN$AKHIRAN / IG_USER_ID$AKHIRAN belum diisi di $ENV_FILE"
+  fi
+fi
+N_JOB=$((N_SLOT * 2 + N_IG_BUAT + N_TINJAU + N_IG + 2))
 
 # ID semua job yang namanya diawali "Threads ". `hermes cron list` tidak punya keluaran JSON, jadi dibaca
 # langsung dari ~/.hermes/cron/jobs.json ({"jobs": [...]}; larik langsung juga diterima). File tidak ada =
@@ -148,6 +168,15 @@ while read -r AKUN SLOT DARI MENIT JAM MENIT_BUAT JAM_BUAT FORMAT; do
     --name "Threads instagram $SLOT" --timezone "$TZ_ID" --skill konten-threads \
     --deliver "telegram:$TELEGRAM"
 done <<< "$TABEL_IG"
+
+# ---- Berita AI (Mode 9): draf untuk semua slot tinjauan, dikirim ke Telegram dengan tombol Setuju/Revisi/Buang.
+# Job instagram slot-slot itu (di atas) hanya memposting draf yang sudah disetujui.
+if [[ "$N_TINJAU" == 1 ]]; then
+  hermes cron create "$T_MENIT $T_JAM * * *" \
+    "Jalankan skill konten-threads Mode 9 (Berita AI): akun=$T_AKUN, slot=$T_SLOT. Riset berita AI terbaru, buat satu draf carousel per slot (berita berbeda), simpan, lalu kirim pratinjaunya ke Telegram: $SKRIP telegram draf . Jangan menyetujui draf sendiri dan jangan memposting." \
+    --name "Threads berita AI" --timezone "$TZ_ID" --skill konten-threads \
+    --deliver "telegram:$TELEGRAM"
+fi
 
 # ---- Laporan mingguan (Minggu 21.00 WIB, setelah posting terakhir) ----
 hermes cron create "0 21 * * 0" \

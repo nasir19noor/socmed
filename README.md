@@ -12,9 +12,13 @@
 >    `~/.hermes/skills/konten-threads/referensi/contoh-postingan.md` (contoh gaya pemilik, hanya ada di server).
 > 5. Daftarkan self-hosted runner dengan label **`contabo-2-hermes`** (lihat *Deploy otomatis*), lalu jalankan
 >    **Actions → Deploy konten-threads → Run workflow** dengan **reset_cron** dicentang.
-> 6. Cek: `hermes skills list | grep konten-threads`, `hermes cron list` (6 job "Threads …"),
+> 6. Cek: `hermes skills list | grep konten-threads`, `hermes cron list` (9 job "Threads …"),
 >    `jalankan sapa --dry-run`, `jalankan post_instagram --dari jam08 --dry-run`.
 
+> ⚠️ **Setelah merge "Berita AI dengan tinjauan Telegram" ke `main`:** isi `TELEGRAM_BOT_TOKEN` di `~/.hermes/.env`
+> (token bot Telegram yang sama dengan yang dipakai Hermes), lalu Run workflow dengan **reset_cron**. Setelah reset ada
+> **9 job**. Lihat *Berita AI — draf harian dengan tinjauan di Telegram*.
+>
 > ⚠️ **Setelah merge perubahan "Instagram saja" ke `main`, lakukan sekali:** GitHub → **Actions → Deploy
 > konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Push biasa tidak menyentuh cron, jadi tanpa
 > langkah ini server masih menjalankan 17 job lama (termasuk "Threads posting" untuk @lantip.ai.id yang sudah
@@ -70,8 +74,9 @@ skills/konten-threads/
   scripts/post_instagram.py posting ke Instagram: 1 gambar (rubrik pendek) atau carousel (panjang) (lihat "Instagram")
   templates/carousel.html   slide Instagram 1080×1350
   scripts/sapa.py           sapa pagi WhatsApp ke setiap nomor di allowlist (lihat "Sapa pagi WhatsApp")
+  scripts/telegram.py       pratinjau draf Berita AI ke Telegram + tombol Setuju/Revisi/Buang (lihat "Berita AI")
 pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.hermes/.env
-cron-setup.sh               mendaftarkan 6 cron job (2 buat + 2 instagram @lantip.ai.id, 1 laporan, 1 sapa pagi); `reset` = hapus job Threads lalu daftarkan ulang
+cron-setup.sh               mendaftarkan 9 cron job (2 buat + 1 berita AI + 4 instagram @lantip.ai.id, 1 laporan, 1 sapa pagi); `reset` = hapus job Threads lalu daftarkan ulang
 .github/workflows/deploy.yml  deploy otomatis ke server Hermes (self-hosted runner)
 .github/workflows/hapus-gambar.yml  hapus semua gambar di server setiap hari 23.00 WIB
 AGENTS-tambahan.md          aturan pemicu kata "threads" (pasang.sh menambahkannya ke ~/.hermes/SOUL.md)
@@ -224,6 +229,9 @@ Bot lalu mengirim 2 opsi. Balas `OK 1` untuk menyetujui, dan konten akan diposti
 | `threads laporan` / `threads laporan @bisnis` | laporan mingguan sekarang (saat ini Instagram saja) |
 | `sapa pagi sekarang` | `jalankan sapa` sekali; ringkasannya dikirim ke Telegram (nomor yang sudah disapa hari ini dilewati) |
 
+Draf **Berita AI** (`ai1`, `ai2`) ditinjau di **Telegram**, bukan WhatsApp: tombol `✅ Setuju ai1`, `✏️ Revisi ai1`,
+`🗑 Buang ai1` (atau ketik `setuju ai1`, `revisi ai2: <apa yang diubah>`, `buang ai1`). Lihat *Berita AI*.
+
 Kode slot memakai **slot sumber**, bukan jam Instagram: `08` = `jam08` (Deep Dive, tayang IG 10.00), `16` = `jam16`
 (Kisah Nyata, IG 19.00). `ig10`/"yang jam 10" = `jam08`, `ig19` = `jam16`. Slot lain tidak berisi konten. Setelah konten
 sedang/sudah diposting ke Instagram (atau gagal di sana), `skip`, `revisi`/`ganti`, dan `simpan` ditolak.
@@ -232,7 +240,7 @@ sedang/sudah diposting ke Instagram (atau gagal di sana), `skip`, `revisi`/`gant
 
 | Akun | Tema | Threads | Instagram |
 |---|---|---|---|
-| @lantip.ai.id (`bisnis`) | teknologi (AI, cloud, DevOps, keamanan, software); bisnis hanya sebagai sisi bisnis teknologi | **nonaktif** (dinonaktifkan permanen oleh Threads) | 2× sehari (10.00 Deep Dive, 19.00 Kisah Nyata), konten khusus Instagram (tabel *Jadwal Instagram*) |
+| @lantip.ai.id (`bisnis`) | teknologi (AI, cloud, DevOps, keamanan, software); bisnis hanya sebagai sisi bisnis teknologi | **nonaktif** (dinonaktifkan permanen oleh Threads) | 2× sehari otomatis (10.00 Deep Dive, 19.00 Kisah Nyata) + hingga 2 Berita AI (12.00, 15.00) bila disetujui di Telegram; konten khusus Instagram (tabel *Jadwal Instagram*) |
 | @nasir19noor (`utama`) | personal & pengetahuan (rubrik di bawah) | **nonaktif** (dinonaktifkan permanen oleh Threads); dulu 6×: 5 slot harian + 1 slot mingguan | tidak ada |
 
 > **Threads nonaktif untuk kedua akun.** `antrian.NONAKTIF = {"utama", "bisnis"}`: tidak ada job "Threads posting",
@@ -245,17 +253,21 @@ sedang/sudah diposting ke Instagram (atau gagal di sana), `skip`, `revisi`/`gant
 
 ### Jadwal Instagram @lantip.ai.id (WIB, yang berjalan saat ini)
 
-`antrian.JADWAL_IG`. Dua rubrik @lantip.ai.id dibuat setiap hari khusus untuk Instagram, di jam Instagram.
-Konten disimpan dengan nama **slot sumbernya** (`jam08`, `jam16`), jadi rubrik, validasi, riwayat topik, dan
-perintah WA tetap memakai nama itu. Kisah Fiktif (`jam10`), Fun Fact (`jam12`), Kutipan Tokoh (`jam14`), Tips & Trik
+`antrian.JADWAL_IG`. Rubrik @lantip.ai.id dibuat setiap hari khusus untuk Instagram, di jam Instagram.
+Konten disimpan dengan nama **slot sumbernya** (`jam08`, `jam16`, `ai1`, `ai2`), jadi rubrik, validasi, riwayat
+topik, dan perintah tetap memakai nama itu. `ai1`/`ai2` (Berita AI, `antrian.TINJAU`) hanya tayang bila pemilik
+menyetujui drafnya di Telegram; dua lainnya otomatis. Kisah Fiktif (`jam10`), Fun Fact (`jam12`), Kutipan Tokoh (`jam14`), Tips & Trik
 (`jam18`), dan Berita (`jam20`) tidak dibuat dan tidak dipublikasikan.
 
 | Slot IG | Jam IG | Slot sumber | Rubrik | Bentuk di Instagram | Konten dibuat |
 |---|---|---|---|---|---|
 | `ig10` | 10.00 | `jam08` | Deep Dive | carousel (panjang) | 09.00 |
+| `ig12` | 12.00 | `ai1` | Berita AI (perlu Setuju di Telegram) | carousel (panjang) | draf 08.00 |
+| `ig15` | 15.00 | `ai2` | Berita AI (perlu Setuju di Telegram) | carousel (panjang) | draf 08.00 |
 | `ig19` | 19.00 | `jam16` | Kisah Nyata | carousel (panjang) | 18.00 |
 
-Jam pembuatan = jam IG dikurangi 60 menit (panjang) atau 30 menit (pendek), dari `antrian.jam_buat`. Cek di server
+Jam pembuatan = jam IG dikurangi 60 menit (panjang) atau 30 menit (pendek), dari `antrian.jam_buat`; draf Berita AI
+dibuat bersama oleh satu job pada `antrian.JAM_TINJAU` (08.00). Cek di server
 dengan `jalankan antrian jadwal`. Mengubah `JADWAL_IG` perlu reset cron.
 
 ### Jadwal Threads gabungan kedua akun (WIB, urut jam) — tidak berjalan
@@ -357,22 +369,25 @@ menit_buat jam_buat format`, mis. `bisnis ig10 jam08 0 10 0 9 panjang`; `- -` = 
 
 Dipakai saat pindah versi, atau bila daftar job di server tidak lagi cocok dengan repo (mis. job buatan tangan).
 Job yang namanya diawali **"Threads "** dihapus semua (termasuk job dari versi lama, mis. "Threads posting jam08"),
-lalu **6 job** didaftarkan ulang:
+lalu **9 job** didaftarkan ulang:
 
 | Job | Jumlah | Jam (WIB) |
 |---|---|---|
 | `Threads sapa pagi` | 1 | setiap hari 07.00 |
+| `Threads berita AI` | 1 | 08.00 (draf `ai1` + `ai2` → Telegram) |
 | `Threads buat jam08` / `jam16` | 2 | 09.00 / 18.00 |
-| `Threads instagram ig10` / `ig19` | 2 | 10.00 / 19.00 |
+| `Threads instagram ig10` / `ig12` / `ig15` / `ig19` | 4 | 10.00 / 12.00 / 15.00 / 19.00 |
 | `Threads laporan mingguan` | 1 | Minggu 21.00 |
 
 Nama job tetap diawali "Threads " agar `reset` bisa menghapusnya (termasuk "Threads sapa pagi", walau isinya
 WhatsApp). Job buat dan instagram sebuah slot hanya didaftarkan
 bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `~/.hermes/.env`; bila tidak, keduanya dilewati dan
-nama variabel yang kurang dicetak (tanpa IG: 2 job, laporan dan sapa pagi). Sebelumnya 5 job (tanpa sapa pagi), sebelum itu
+nama variabel yang kurang dicetak (tanpa IG: 2 job, laporan dan sapa pagi; job berita AI juga dilewati). Sebelumnya 6 job
+(tanpa Berita AI), sebelum itu 5 job (tanpa sapa pagi), sebelum itu
 11 job (5 buat + 5 instagram + 1), dan sebelum itu lagi
 17 job (bisnis 7 buat + 7 posting, Instagram 2, laporan 1). Bila akun diaktifkan lagi di Threads: hanya `bisnis` =
-18 job (7 buat + 7 posting + 2 instagram cross-post + laporan + sapa pagi), kedua akun = 42. Job cron Hermes lain (yang namanya tidak diawali "Threads ") tidak disentuh.
+21 job (7 buat + 7 posting + 2 instagram cross-post + berita AI + 2 instagram Berita AI + laporan + sapa pagi),
+kedua akun = 45 (`ai1`/`ai2` tetap khusus Instagram). Job cron Hermes lain (yang namanya tidak diawali "Threads ") tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
   dipasang dulu, kemudian cron di-reset; ringkasannya tampil di halaman run.
@@ -456,7 +471,8 @@ sungguhan sekali bila perlu: `hermes cron run "Threads sapa pagi"`.
 
 Karena @lantip.ai.id dinonaktifkan Threads, Instagram kini kanal mandiri: dua rubrik dibuat setiap hari khusus untuk
 Instagram dan diposting otomatis tanpa persetujuan, di jam Instagram (tabel *Jadwal Instagram @lantip.ai.id* di
-atas: `ig10` 10.00 ← `jam08` Deep Dive, `ig19` 19.00 ← `jam16` Kisah Nyata, keduanya carousel). Rubrik lain tidak
+atas: `ig10` 10.00 ← `jam08` Deep Dive, `ig19` 19.00 ← `jam16` Kisah Nyata, keduanya carousel), ditambah hingga dua
+Berita AI (`ig12`, `ig15`) yang hanya tayang setelah disetujui di Telegram (lihat *Berita AI*). Rubrik lain tidak
 dipublikasikan.
 
 - **Slot khusus Instagram** (slot sumber milik akun di `NONAKTIF`): job "Threads buat <slot sumber>" menyimpan konten
@@ -492,8 +508,8 @@ dipublikasikan.
    `disetujui`; slide di `~/.hermes/konten-threads/instagram/<tanggal>_jam08/`). `--akun` bawaannya
    `antrian.AKUN_IG` (`bisnis`).
 6. Reset cron (**Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**): job "Threads buat" dan
-   "Threads instagram" tiap slot hanya didaftarkan bila kedua variabel IG di atas sudah terisi (6 job; tanpa IG
-   2 job, yaitu laporan mingguan dan sapa pagi).
+   "Threads instagram" tiap slot (dan "Threads berita AI") hanya didaftarkan bila kedua variabel IG di atas sudah
+   terisi (9 job; tanpa IG 2 job, yaitu laporan mingguan dan sapa pagi).
 
 **Token:** bila `--cek` menunjukkan token berakhir (mis. 60 hari), isi `IG_APP_ID` dan `IG_APP_SECRET` (App settings
 → Basic) lalu `jalankan post_instagram --refresh-token --akun bisnis`, atau buat token baru di dashboard.
@@ -504,6 +520,42 @@ bila belum tayang, `jalankan antrian ig-ulang --slot jam08` lalu `jalankan post_
 
 **Laporan mingguan** berisi satu pesan Instagram: follower, jumlah postingan (gambar tunggal dan carousel), reach,
 suka, komentar, disimpan, dibagikan, dan 3 postingan dengan reach tertinggi (tanpa saran).
+
+## Berita AI — draf harian dengan tinjauan di Telegram
+
+Pipeline konten @lantip.ai.id: setiap pagi pukul **08.00 WIB** job **"Threads berita AI"** (Mode 9) meriset berita
+AI terbaru (≤ 24 jam, sumber primer dan media kredibel), membuat **dua draf carousel Instagram** untuk dua berita
+yang berbeda (slot `ai1` dan `ai2`, `antrian.TINJAU`), menyimpannya sebagai `menunggu`, lalu menjalankan
+`jalankan telegram draf`. Skrip itu mengirim ke chat Telegram pemilik (`THREADS_TELEGRAM`), untuk setiap draf:
+slide carousel-nya (persis yang akan diposting) dan caption-nya; lalu satu pesan dengan tombol:
+
+```
+✅ Setuju ai1   ✏️ Revisi ai1   🗑 Buang ai1
+✅ Setuju ai2   ✏️ Revisi ai2   🗑 Buang ai2
+```
+
+- **Setuju** → draf `disetujui`, dan job Instagram slot itu memposting pada jamnya (`ai1` 12.00, `ai2` 15.00). Bila
+  disetujui setelah jamnya lewat, agen langsung memposting saat itu juga.
+- **Revisi** → agen menanyakan apa yang diubah (atau langsung, mis. `revisi ai1: judulnya lebih tajam`), memperbaiki
+  draf, dan mengirim pratinjau baru. Persetujuan lama gugur; perlu Setuju lagi.
+- **Buang** → draf `dilewati`, tidak pernah diposting.
+- Tidak ditinjau sampai jamnya → **tidak diposting** (job Instagram melaporkan "belum disetujui" ke Telegram).
+  Draf hanya berlaku untuk hari itu.
+
+**Cara kerja tombol:** tombolnya *papan tombol balasan* Telegram (ReplyKeyboardMarkup), bukan tombol inline: menekan
+tombol mengirim teksnya (`✅ Setuju ai1`) sebagai pesan biasa dari Anda ke bot. Pesan itu diterima gateway Hermes
+seperti chat biasa, dan aturan di `~/.hermes/SOUL.md` (dari `AGENTS-tambahan.md`) mengarahkannya ke skill
+(Mode 9). `telegram.py` hanya mengirim lewat Bot API (tidak membaca pembaruan), jadi tidak berebut `getUpdates`
+dengan gateway. Hanya chat `THREADS_TELEGRAM` yang boleh meninjau; Hermes sendiri juga hanya melayani
+`TELEGRAM_ALLOWED_USERS`.
+
+**Persiapan:** `TELEGRAM_BOT_TOKEN` (bot Telegram yang dipakai Hermes) dan `THREADS_TELEGRAM` di `~/.hermes/.env`,
+IG `bisnis` sudah terisi (lihat *Instagram*), lalu deploy dengan **reset_cron**. Cek tanpa mengirim:
+`jalankan telegram draf --dry-run` (merender slide draf yang menunggu dan mencetak pesannya). Uji sungguhan:
+`hermes cron run "Threads berita AI"`. Kirim ulang tombol kapan saja: `jalankan telegram tombol`.
+
+Mengubah jam tayang: `JADWAL_IG` (`ig12`/`ig15`) dan `JAM_TINJAU` di `antrian.py`, lalu reset cron. `antrian status`
+menampilkan mis. `- ai1 (12:00 WIB, Instagram ig12): [bisnis] menunggu persetujuan Telegram (<topik>)`.
 
 ## Deploy otomatis (GitHub Actions)
 
@@ -578,8 +630,8 @@ Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` n
   tidak pernah terposting dua kali walau perintahnya dijalankan ulang atau job cron-nya dobel. Jika posting terhenti
   setelah sebagian utas terbit, statusnya `gagal` dan tidak diulang otomatis: cek di Threads, lalu balas `OK <kode> 1`
   untuk posting ulang. Instagram memakai kunci yang sama (`ig.status = memposting`, lihat *Instagram*). Cek job
-  dobel: `hermes cron list | grep -c "Threads instagram"` harus 2, `grep -c "Threads sapa pagi"` harus 1, dan
-  `grep -c "Threads posting"` harus 0 (total job Threads 6).
+  dobel: `hermes cron list | grep -c "Threads instagram"` harus 4, `grep -c "Threads sapa pagi"` harus 1,
+  `grep -c "Threads berita AI"` harus 1, dan `grep -c "Threads posting"` harus 0 (total job Threads 9).
 - Log sapa pagi: `~/.hermes/konten-threads/sapa/` (satu file JSON per hari; tidak tersentuh deploy).
 - Laporan: `~/.hermes/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama `~/.hermes`).
 - Ubah gaya tulisan di `referensi/gaya-bahasa.md`, sumber di `referensi/sumber-tren.md`, warna/desain di `templates/visual.html`
