@@ -13,7 +13,7 @@
 #     -> 2 job buat (Mode 6) + 1 job berita AI (Mode 9, membuat kedua draf) + 4 job instagram (Mode 7)
 #     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.hermes/.env
 #     (rubrik lain - Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, Berita - tidak dipublikasikan)
-#   laporan mingguan Minggu 21.00                                                 -> 1
+#   laporan performa mingguan + rencana konten minggu depan, Minggu 21.00         -> 1
 #   sapa pagi 07.00 setiap hari: `jalankan sapa` mengirim "[LANTIP] Selamat pagi, ada yang bisa dibantu"
 #     ke setiap nomor di WHATSAPP_ALLOWED_USERS (dibaca tiap pagi; sekali per nomor per hari) -> 1
 # Total 9 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 berita AI + 1 per slot Instagram
@@ -180,7 +180,7 @@ fi
 
 # ---- Laporan mingguan (Minggu 21.00 WIB, setelah posting terakhir) ----
 hermes cron create "0 21 * * 0" \
-  "Jalankan skill konten-threads Mode 5: laporan mingguan semua akun (Threads aktif dan Instagram), satu pesan Telegram per akun ke $TELEGRAM, lalu simpan sarannya bila ada bagian Threads." \
+  "Jalankan skill konten-threads Mode 5: laporan performa mingguan semua akun (Threads aktif dan Instagram). Untuk tiap blok Instagram susun dan simpan rencana konten minggu depan (laporan rencana-simpan), lalu kirim satu pesan Telegram per akun ke $TELEGRAM berisi laporan + rencana; simpan saran bila ada bagian Threads." \
   --name "Threads laporan mingguan" --timezone "$TZ_ID" --skill konten-threads \
   --deliver "telegram:$TELEGRAM"
 

@@ -15,6 +15,9 @@
 > 6. Cek: `hermes skills list | grep konten-threads`, `hermes cron list` (9 job "Threads …"),
 >    `jalankan sapa --dry-run`, `jalankan post_instagram --dari jam08 --dry-run`.
 
+> ⚠️ **Setelah merge "Laporan performa + rencana konten" ke `main`:** Run workflow dengan **reset_cron** sekali agar
+> job laporan mingguan memakai prompt baru (menyusun dan menyimpan rencana minggu depan).
+>
 > ⚠️ **Setelah merge "Berita AI dengan tinjauan Telegram" ke `main`:** isi `TELEGRAM_BOT_TOKEN` di `~/.hermes/.env`
 > (token bot Telegram yang sama dengan yang dipakai Hermes), lalu Run workflow dengan **reset_cron**. Setelah reset ada
 > **9 job**. Lihat *Berita AI — draf harian dengan tinjauan di Telegram*.
@@ -42,7 +45,8 @@ permanen oleh Threads). Konten tetap dibuat OTOMATIS, tanpa usulan, tetapi hanya
 60 mnt sebelum jam IG     cron "buat"      → baca rubrik → riset → 1 konten + visual → langsung disetujui (tanpa WA)
 jam Instagram             cron "instagram" → diposting ke Instagram @lantip.ai.id → tautan ke Telegram
 Sebelum tayang Anda bisa "skip 08" / "revisi 08 1: ..." / "ganti topik 16" (dari nomor pemilik)
-Minggu 21.00 WIB          cron "laporan"   → laporan mingguan Instagram (follower, reach, suka, komentar) → Telegram
+08.00 WIB setiap hari     cron "berita AI" → 2 draf Berita AI → Telegram dengan tombol Setuju/Revisi/Buang
+Minggu 21.00 WIB          cron "laporan"   → laporan performa Instagram (pola 8 minggu) + rencana konten minggu depan → Telegram
 Trigger manual "threads" saat ini tidak bisa memposting ke Threads (tidak ada akun Threads aktif); bot
 menawarkan Instagram untuk konten hari ini. Chat bebas ("analisa tren buku minggu ini") tetap bisa.
 ```
@@ -70,7 +74,8 @@ skills/konten-threads/
   scripts/ragam.py          ingatan gaya visual agar gambar tidak seragam
   scripts/antrian.py        antrian konten per slot, jadwal & tema tiap akun
   scripts/post_threads.py   posting ke Threads API (utas berantai + gambar)
-  scripts/laporan.py        laporan mingguan dari Threads Insights → SQLite + JSON/MD + pesan Telegram
+  scripts/laporan.py        laporan mingguan (Threads Insights + Instagram) → SQLite + JSON/MD + pesan Telegram
+  scripts/laporan_ig.py     laporan performa Instagram: pola 8 minggu + rencana konten minggu depan
   scripts/post_instagram.py posting ke Instagram: 1 gambar (rubrik pendek) atau carousel (panjang) (lihat "Instagram")
   templates/carousel.html   slide Instagram 1080×1350
   scripts/sapa.py           sapa pagi WhatsApp ke setiap nomor di allowlist (lihat "Sapa pagi WhatsApp")
@@ -226,7 +231,8 @@ Bot lalu mengirim 2 opsi. Balas `OK 1` untuk menyetujui, dan konten akan diposti
 | `daftar contoh` / `hapus contoh 3` | kelola contoh gaya |
 | `buatkan konten tema parenting gen alpha` | usulan manual bertema (2 opsi, perlu `OK`) |
 | `analisa tren teknologi minggu ini` | ringkasan + ide konten |
-| `threads laporan` / `threads laporan @bisnis` | laporan mingguan sekarang (saat ini Instagram saja) |
+| `threads laporan` / `threads laporan @bisnis` | laporan performa + rencana minggu depan sekarang (saat ini Instagram saja) |
+| `rencana minggu ini?` / `ganti rencana Rabu jam16 jadi …` | lihat / ubah rencana konten (hasilnya di Telegram) |
 | `sapa pagi sekarang` | `jalankan sapa` sekali; ringkasannya dikirim ke Telegram (nomor yang sudah disapa hari ini dilewati) |
 
 Draf **Berita AI** (`ai1`, `ai2`) ditinjau di **Telegram**, bukan WhatsApp: tombol `✅ Setuju ai1`, `✏️ Revisi ai1`,
@@ -397,16 +403,34 @@ Cek hasilnya dengan `hermes cron list`. (`reset` membaca id job dari `~/.hermes/
 `hermes cron list` tidak punya keluaran JSON, lalu menghapusnya dengan `hermes cron remove <id>`.) `bash cron-setup.sh` tanpa `reset` hanya menambah job, jadi jangan dijalankan
 di server yang sudah punya job Threads (job akan dobel).
 
-## Laporan mingguan
+## Laporan performa mingguan + rencana konten
 
-> **Saat ini hanya Instagram.** Kedua akun nonaktif di Threads, jadi `laporan buat` tidak memanggil API Threads dan
-> hanya mencetak blok `=== Instagram @lantip.ai.id … ===` (lihat *Instagram*); tidak ada saran yang disimpan. Akun
-> Instagram dipilih dari akun di `antrian.JADWAL` yang punya `IG_*` di `.env` (atau `--akun`), terpisah dari daftar
-> akun Threads. Bila tidak ada akun Threads aktif maupun akun Instagram, keluar dengan pesan "Tidak ada yang
-> dilaporkan…" dan kode 0. Kode 1 hanya bila ada akun Threads dan semuanya gagal. Bagian Threads di bawah berlaku
-> lagi bila akun diaktifkan kembali.
+Setiap **Minggu 21.00 WIB** (job "Threads laporan mingguan", Mode 5) bot mengirim ke Telegram, per akun Instagram:
 
-Setiap **Minggu 21.00 WIB** bot mengirim **satu pesan Telegram per akun** (@nasir19noor = `utama`,
+1. **Laporan performa** (`jalankan laporan buat`, angka dari Instagram API, disimpan di SQLite): follower dan
+   penambahannya, ringkasan minggu ini (postingan, reach, interaksi = suka + komentar + disimpan + dibagikan, dan
+   rasionya terhadap reach), postingan dengan reach / interaksi tertinggi dan yang paling sepi, angka final minggu
+   lalu, tautan 3 teratas, dan **pola 8 minggu**: per rubrik, kategori, jam tayang, hari, dan jenis visual —
+   rata-rata reach ("paling ramai") dan rasio interaksi/reach. Satu minggu hanya 2–4 postingan, jadi pola dihitung
+   dari 8 minggu; selama datanya < 6 postingan, laporan menulis bahwa pola belum bisa disimpulkan.
+2. **Rencana konten minggu depan** yang disusun Claude dari pola itu: fokus minggu depan, lalu per hari dan slot
+   (`jam08` Deep Dive, `jam16` Kisah Nyata: topik konkret; `ai1`/`ai2` Berita AI: arah/tema), masing-masing dengan
+   alasannya, plus catatan untuk Anda (mis. usulan jam tayang — jadwal tidak diubah otomatis). Rencana divalidasi dan
+   disimpan (`jalankan laporan rencana-simpan`); job pembuat konten (Mode 6) dan Berita AI (Mode 9) membaca entri
+   hari itu (`jalankan laporan rencana --tanggal … --slot …`) dan mengikutinya bila topiknya lolos aturan konten.
+   Minta perubahan kapan saja ("ganti rencana Rabu jam16 jadi sejarah Linux"); lihat dengan "rencana minggu ini?".
+
+Data Instagram disimpan di `laporan.db` (tabel `ig_postingan`, `ig_metrik` per pengambilan, `ig_follower`,
+`ig_laporan`, `ig_rencana`), plus `bisnis/ig-<YYYY-Www>.json|.md` dan `bisnis/rencana-<YYYY-Www>.md`; ringkasannya
+ikut di `pelajaran.md` / `jalankan laporan ringkas`. Sumber daftar postingan = antrian (slot dengan Instagram
+`terposting`), jadi postingan yang dibuat manual di aplikasi Instagram tidak dihitung. Penambahan follower tampil
+mulai laporan kedua (laporan pertama = titik awal). Akun Instagram = akun di `antrian.JADWAL` yang punya `IG_*` di
+`.env` (atau `--akun`). Kode keluar 1 hanya bila semua akun yang dicoba (Threads dan Instagram) gagal; tanpa akun
+apa pun: "Tidak ada yang dilaporkan…", kode 0. Perubahan prompt job ini perlu **reset_cron** sekali.
+
+### Bagian Threads (nonaktif; berlaku lagi bila akun diaktifkan kembali)
+
+Kedua akun nonaktif di Threads, jadi `laporan buat` tidak memanggil API Threads. Bila aktif lagi: setiap **Minggu 21.00 WIB** bot mengirim **satu pesan Telegram per akun** (@nasir19noor = `utama`,
 @lantip.ai.id = `bisnis`): jumlah utas, views, interaksi dan rasionya, **penambahan follower**, utas dengan
 interaksi / reply / views terbanyak dan yang paling sepi, pola per kategori, waktu, format, dan jenis visual,
 angka final minggu lalu, tautan 3 utas teratas, lalu 3 saran minggu depan dari Claude. Pola waktu dibandingkan
@@ -518,8 +542,8 @@ dipublikasikan.
 ulang. **Gagal di tengah/sesudah publish** (status `gagal` + pesan galat): tidak diulang otomatis. Cek Instagram;
 bila belum tayang, `jalankan antrian ig-ulang --slot jam08` lalu `jalankan post_instagram --dari jam08`.
 
-**Laporan mingguan** berisi satu pesan Instagram: follower, jumlah postingan (gambar tunggal dan carousel), reach,
-suka, komentar, disimpan, dibagikan, dan 3 postingan dengan reach tertinggi (tanpa saran).
+**Laporan mingguan** berisi laporan performa Instagram (pola 8 minggu) dan rencana konten minggu depan; lihat
+*Laporan performa mingguan + rencana konten*.
 
 ## Berita AI — draf harian dengan tinjauan di Telegram
 

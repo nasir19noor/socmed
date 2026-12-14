@@ -54,6 +54,8 @@ skills/konten-threads/          the Hermes skill — copied to ~/.hermes/skills/
   templates/carousel.html       1080×1350 Instagram slide (sampul / isi / penutup / gambar)
   scripts/sapa.py               07:00 WhatsApp greeting to every number in WHATSAPP_ALLOWED_USERS
   scripts/telegram.py           Berita AI draft previews + Setuju/Revisi/Buang reply keyboard via the Bot API
+  scripts/laporan.py            weekly report: Threads Insights + Instagram block, SQLite, plan commands
+  scripts/laporan_ig.py         Instagram performance (8-week patterns) + next week's content plan
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
 cron-setup.sh                   registers the Hermes cron jobs (WIB; currently 9)
 tests/                          pytest + Hypothesis suite (run on a dev machine, not the host)
@@ -157,11 +159,15 @@ Telegram, see "Berita AI pipeline"):
    `manualN`, posted immediately or by a one-shot cron (`hermes cron create "<YYYY-MM-DDTHH:MM:00>" … --timezone Asia/Jakarta`: an offset-less timestamp is read in that zone, so WIB is written as is).
    With no Threads account active the agent replies so and offers
    `post_instagram --dari <slot>` for today's saved content.
-5. **Weekly report** — cron Sunday 21.00 WIB, or `threads laporan [@akun]`:
-   `jalankan laporan buat` prints one block per Threads-active account; the
-   agent adds 3 suggestions, sends one Telegram message per account, and
-   stores the suggestions with `laporan saran`. Today there is no Threads
-   block, only the Instagram block, so the "simpan saran" step is skipped.
+5. **Weekly performance report + content plan** — cron Sunday 21.00 WIB, or
+   `threads laporan [@akun]`: `jalankan laporan buat` prints one block per
+   Threads-active account (agent adds 3 suggestions, `laporan saran`) and one
+   Instagram block per IG account (stats, 8-week patterns, then an
+   `[untuk agen]` line naming next week's ISO label, dates and slots). For
+   each Instagram block the agent writes next week's plan as JSON and saves
+   it with `laporan rencana-simpan` (validated), then sends report + plan to
+   Telegram. Mode 6 and Mode 9 read the day's entry with `laporan rencana
+   --tanggal D --slot S`. Today there is no Threads block.
 6. **Auto-post** (accounts in `antrian.OTOMATIS` — both) — cron "Threads
    buat <slot>" 60 min before a long-thread slot and 30 min before a short
    one (`antrian.jam_buat`): read `antrian rubrik`, research,
@@ -229,11 +235,10 @@ fetch, latest wins), `follower` (snapshots), `laporan` (summary JSON +
 `pelajaran.md`. Week = Monday 00.00 WIB to now; last week is re-fetched
 for final numbers. The Instagram block is independent of the Threads list:
 `cmd_buat` takes every `antrian.JADWAL` account with IG env (`punya_ig`, or
-`--akun`) and appends `=== Instagram … ===` (this week's posts, single images
-and carousels: reach/likes/comments/saved/shares + followers, live from the
-API, not stored, no suggestions). With no Threads account and no IG account
+`--akun`) and appends `=== Instagram … ===` from `laporan_ig.buat` (see
+"Instagram performance" below). With no Threads account and no IG account
 it prints "Tidak ada yang dilaporkan…" and exits 0; it exits 1 only when
-Threads accounts exist and all failed. The "Waktu" pattern buckets posts by nearest hour
+every attempted account (Threads + Instagram) failed. The "Waktu" pattern buckets posts by nearest hour
 (`waktu_bagian`); scheduled slots are on the hour, so slots compare directly. Follower growth
 = now minus the latest snapshot at least 6 days old, so the first report is only a baseline. Category /
 format / visual / slot come from the queue (`media_ids[0]` of posted
@@ -242,6 +247,34 @@ slots); visual type is inferred (`desain/<stem>.html` = free design,
 reads `laporan ringkas --akun` before choosing topics. JSON + SQLite for
 now; PostgreSQL is planned later, so keep the SQL portable (nothing
 SQLite-only beyond `INSERT OR REPLACE` / `ON CONFLICT`).
+
+**Instagram performance** (`laporan_ig.py`, stdlib; imported lazily by
+`laporan.py`, which owns the schema — keep SQL portable). Posts come from the
+queue, not the IG media list: every slot whose `ig.status` is `terposting`
+with a `media_id` (time = `ig.diposting`, else the slot's IG time), so manual
+app posts are not counted. Tables: `ig_postingan` (slot, rubrik = RUBRIK
+nama, kategori, topik, format, visual via `laporan.jenis_visual`, slide,
+permalink), `ig_metrik` (one row per post per fetch, latest wins: reach,
+likes, comments, saved, shares; a post whose insights fail gets no row and is
+reported as "belum punya data insight"), `ig_follower` (snapshots; growth =
+now minus the latest snapshot ≥ 6 days old), `ig_laporan` (summary JSON per
+week), `ig_rencana` (plan JSON per **target** week). Each run fetches this and
+last week (final numbers) and computes patterns over `MINGGU_POLA` = 8 weeks
+(2–4 posts/week make one week meaningless): groups by rubrik, kategori, jam
+(`waktu_bagian`), hari, visual → (avg reach, interactions/reach, n), sorted by
+avg reach; < 6 posts adds a "data masih sedikit" line. Interactions = likes +
+comments + saved + shares. Plan JSON = `{"fokus", "slot": [{"tanggal",
+"slot", "topik", "alasan"?}], "catatan"?: [str]}`; `validasi_rencana` requires
+fokus, dates inside the target ISO week, slots that are IG sources of that
+account (`slot_akun`), non-empty topik, one entry per (tanggal, slot).
+`rencana-simpan` defaults `--minggu` to the week after now and replaces any
+earlier plan for that week; `rencana` looks up the plan of the date's ISO
+week. The plan cannot move posting times (`JADWAL_IG` stays the source);
+time suggestions go to `catatan` for the owner. Files:
+`laporan/<akun>/ig-<week>.json|.md`, `rencana-<week>.md`; `pelajaran.md` /
+`laporan ringkas` include an Instagram section (8-week patterns, last 4
+weeks, current plan). `post_instagram.laporan` (the old live-only block) is
+gone.
 
 **Queue** (`antrian.py`): one JSON file per WIB date in
 `$KONTEN_DATA_DIR` (default `~/.hermes/konten-threads/antrian/`).

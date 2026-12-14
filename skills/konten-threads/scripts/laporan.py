@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Laporan mingguan per akun: performa utas Threads, follower, pelajaran untuk utas berikutnya, dan blok Instagram.
+"""Laporan performa mingguan per akun: Threads (utas, follower, pelajaran) dan Instagram (pola 8 minggu + rencana
+konten minggu depan, lihat laporan_ig.py).
 
   jalankan laporan buat [--akun A]          ambil data minggu ini (Senin 00.00 WIB s.d. sekarang) dan
                                             minggu lalu (angka final), simpan, cetak pesan WA per akun
@@ -7,13 +8,18 @@
   jalankan laporan ringkas [--akun A]       pelajaran 4 laporan terakhir + tren 8 minggu (dibaca agen
                                             sebelum menyusun usulan)
   jalankan laporan snapshot [--akun A]      catat jumlah follower Threads saja (titik awal penambahan follower)
+  jalankan laporan rencana-simpan --akun A [--minggu 2026-W52]   simpan rencana konten Instagram minggu depan
+                                            (JSON dari stdin, lihat laporan_ig.py; bawaan minggu setelah minggu ini)
+  jalankan laporan rencana [--akun A] [--tanggal YYYY-MM-DD] [--slot S]   rencana yang berlaku pada tanggal itu
+                                            (bawaan hari ini); dengan --slot hanya entri slot itu (dibaca Mode 6/9)
 
 Bagian Threads: tanpa --akun, semua akun aktif yang punya token (lihat post_threads --daftar-akun); akun di
 antrian.NONAKTIF selalu dilewati (tidak ada panggilan API Threads), juga bila disebut lewat --akun.
 Bagian Instagram (terpisah dari daftar Threads): setiap akun di antrian.JADWAL (atau --akun) yang punya IG_* di
-.env mendapat blok `=== Instagram @handle … ===` (postingan minggu ini; tanpa saran, tidak disimpan). Bila tidak
-ada akun Threads aktif maupun akun Instagram: pesan "Tidak ada yang dilaporkan…", kode keluar 0. Kode keluar 1
-hanya bila ada akun Threads dan semuanya gagal.
+.env mendapat blok `=== Instagram @handle … ===`: ringkasan minggu ini, minggu lalu (angka final), pola 8 minggu
+(rubrik/kategori/jam/hari/visual), tautan teratas, lalu satu baris `[untuk agen]` (minggu tujuan rencana, tanggal,
+slot). Data disimpan di tabel ig_*. Bila tidak ada akun Threads aktif maupun akun Instagram: pesan "Tidak ada
+yang dilaporkan…", kode keluar 0. Kode keluar 1 bila semua akun yang dicoba (Threads dan Instagram) gagal.
 Butuh izin token `threads_manage_insights` (selain threads_basic & threads_content_publish).
 
 Data disimpan di samping folder antrian ($KONTEN_DATA_DIR/../laporan/):
@@ -55,6 +61,22 @@ CREATE TABLE IF NOT EXISTS follower (
   akun TEXT NOT NULL, diambil TEXT NOT NULL, jumlah INTEGER NOT NULL, PRIMARY KEY (akun, diambil));
 CREATE TABLE IF NOT EXISTS laporan (
   akun TEXT NOT NULL, minggu TEXT NOT NULL, dibuat TEXT NOT NULL, ringkasan TEXT NOT NULL, saran TEXT,
+  PRIMARY KEY (akun, minggu));
+CREATE TABLE IF NOT EXISTS ig_postingan (
+  akun TEXT NOT NULL, media_id TEXT NOT NULL, waktu TEXT NOT NULL, tanggal TEXT, slot TEXT, rubrik TEXT,
+  kategori TEXT, topik TEXT, format TEXT, visual TEXT, slide INTEGER, permalink TEXT,
+  PRIMARY KEY (akun, media_id));
+CREATE TABLE IF NOT EXISTS ig_metrik (
+  akun TEXT NOT NULL, media_id TEXT NOT NULL, diambil TEXT NOT NULL,
+  reach INTEGER, likes INTEGER, comments INTEGER, saved INTEGER, shares INTEGER,
+  PRIMARY KEY (akun, media_id, diambil));
+CREATE TABLE IF NOT EXISTS ig_follower (
+  akun TEXT NOT NULL, diambil TEXT NOT NULL, jumlah INTEGER NOT NULL, PRIMARY KEY (akun, diambil));
+CREATE TABLE IF NOT EXISTS ig_laporan (
+  akun TEXT NOT NULL, minggu TEXT NOT NULL, dibuat TEXT NOT NULL, ringkasan TEXT NOT NULL,
+  PRIMARY KEY (akun, minggu));
+CREATE TABLE IF NOT EXISTS ig_rencana (
+  akun TEXT NOT NULL, minggu TEXT NOT NULL, dibuat TEXT NOT NULL, rencana TEXT NOT NULL,
   PRIMARY KEY (akun, minggu));
 """
 
@@ -421,26 +443,27 @@ def cmd_buat(a):
             gagal += 1
             print(f"⚠️ Laporan {pt.handle(nama)} gagal: {pesan_galat(e)}")
         print()
-    laporan_instagram(ig_akun, kini)
+    gagal += laporan_instagram(con, ig_akun, kini)
     tulis_pelajaran(con)
-    if akun and gagal == len(akun):
+    if gagal == len(akun) + len(ig_akun):
         sys.exit(1)
 
 
-def laporan_instagram(akun: list, kini: dt.datetime) -> None:
-    """Blok Instagram per akun yang punya IG_* di .env (tidak bergantung pada daftar akun Threads): angka
-    minggu ini saja, tanpa saran/penyimpanan. Gagal di sini tidak menggagalkan laporan Threads."""
-    import post_instagram as ig
+def laporan_instagram(con, akun: list, kini: dt.datetime) -> int:
+    """Blok Instagram per akun yang punya IG_* di .env (tidak bergantung pada daftar akun Threads), disimpan di
+    tabel ig_* (laporan_ig.py). Satu akun gagal tidak menghentikan yang lain. Mengembalikan jumlah yang gagal."""
+    import laporan_ig
+    gagal = 0
     for nama in akun:
-        if not ig.punya_ig(nama):
-            continue
         print(f"=== Instagram {antrian.handle_akun(nama)} (akun {nama}, minggu {label_minggu(kini)}) ===")
         try:
-            print(ig.laporan(nama, awal_minggu(kini), kini, rentang_teks(awal_minggu(kini), awal_minggu(kini)
-                                                                          + dt.timedelta(days=7))))
+            print(laporan_ig.buat(con, nama, kini))
         except (Exception, SystemExit) as e:
+            con.rollback()
+            gagal += 1
             print(f"⚠️ Laporan Instagram {antrian.handle_akun(nama)} gagal: {pesan_galat(e)}")
         print()
+    return gagal
 
 
 def cmd_saran(a):
@@ -478,13 +501,16 @@ def tren(con, akun: str, minggu: int = 8) -> list:
 
 
 def teks_pelajaran(con, akun_filter=None) -> str:
+    import laporan_ig
     akun = [r["akun"] for r in con.execute("SELECT DISTINCT akun FROM laporan ORDER BY akun")]
     if akun_filter:
         akun = [x for x in akun if x == akun_filter]
-    if not akun:
+    bagian_ig = laporan_ig.teks_pelajaran(con, akun_filter)
+    if not akun and not bagian_ig:
         return "Belum ada laporan mingguan."
-    out = ["# Pelajaran dari laporan mingguan Threads",
+    out = ["# Pelajaran dari laporan mingguan",
            "Acuan untuk memilih topik, format, waktu, dan visual — bukan aturan mutlak; gaya tetap mengikuti contoh-postingan.md.", ""]
+    out += bagian_ig
     for nama in akun:
         rows = con.execute("SELECT minggu, ringkasan, saran FROM laporan WHERE akun = ? ORDER BY minggu DESC LIMIT 4",
                            (nama,)).fetchall()
@@ -536,6 +562,27 @@ def cmd_snapshot(a):
     con.commit()
 
 
+def cmd_rencana_simpan(a):
+    import laporan_ig
+    minggu = a.minggu or laporan_ig.minggu_depan(sekarang())[0]
+    try:
+        data = json.loads(sys.stdin.read())
+    except json.JSONDecodeError as e:
+        sys.exit(f"JSON rencana tidak valid: {e}")
+    err = laporan_ig.validasi_rencana(data, a.akun, minggu)
+    if err:
+        sys.exit("GAGAL VALIDASI rencana:\n- " + "\n- ".join(err))
+    con = db()
+    print(laporan_ig.simpan_rencana(con, a.akun, minggu, data))
+    tulis_pelajaran(con)
+
+
+def cmd_rencana(a):
+    import laporan_ig
+    akun = a.akun or antrian.AKUN_IG or antrian.AKUN_UTAMA
+    print(laporan_ig.lihat_rencana(db(), akun, a.tanggal, a.slot))
+
+
 def main():
     pt.muat_env()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -546,6 +593,15 @@ def main():
         p.add_argument("--akun", type=antrian.akun_type, required=(nama == "saran"))
         if nama == "saran":
             p.add_argument("--minggu", required=True, help="mis. 2026-W47 (tertera di judul blok 'laporan buat')")
+    p = sub.add_parser("rencana-simpan")
+    p.add_argument("--akun", type=antrian.akun_type, required=True)
+    p.add_argument("--minggu", default="", help="minggu tujuan, mis. 2026-W52 (bawaan: minggu depan)")
+    p.set_defaults(fn=cmd_rencana_simpan)
+    p = sub.add_parser("rencana")
+    p.add_argument("--akun", type=antrian.akun_type, default=None)
+    p.add_argument("--tanggal", default=antrian.hari_ini())
+    p.add_argument("--slot", default="", help="hanya entri slot ini pada tanggal itu")
+    p.set_defaults(fn=cmd_rencana)
     a = ap.parse_args()
     a.fn(a)
 

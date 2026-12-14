@@ -1,7 +1,7 @@
 ---
 name: konten-threads
 description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting hanya ke Instagram: 10.00 Deep Dive dan 19.00 Kisah Nyata otomatis (cron Mode 6 + Mode 7), plus 2 draf Berita AI tiap pagi yang ditinjau pemilik di Telegram (Setuju/Revisi/Buang, Mode 9) dan tayang 12.00/15.00 bila disetujui, plus sapa pagi WhatsApp 07.00 ke nomor allowlist (cron Mode 8). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.24.0
+version: 1.25.0
 platforms: [linux]
 metadata:
   hermes:
@@ -472,51 +472,71 @@ Konfirmasi singkat sebelum bekerja, mis.: "Oke: Buku · pendek · kutipan · pos
 Konteks percakapan manual berlaku sampai konten diposting/dibatalkan. Jika pemilik mengirim "threads" lagi di tengah jalan,
 tanyakan: "Masih ada usulan manualN yang belum selesai. Lanjutkan itu atau mulai baru?"
 
-## Mode 5 — Laporan mingguan (cron Minggu 21.00 WIB, atau pesan `threads laporan [@akun]`)
+## Mode 5 — Laporan performa mingguan + rencana konten (cron Minggu 21.00 WIB, atau pesan `threads laporan [@akun]`)
 
 **Saat ini laporannya hanya Instagram.** Akun di `antrian.NONAKTIF` dilewati di bagian Threads (tanpa panggilan
-API Threads), jadi keluarannya hanya blok `=== Instagram @lantip.ai.id … ===` (langkah 6). Tidak ada blok Threads,
-jadi **langkah 2–4 (saran dan `laporan saran`) dilewati**. Bila keluarannya "Tidak ada yang dilaporkan: tidak ada
-akun Threads aktif dan tidak ada akun Instagram.", sampaikan kalimat itu ke Telegram apa adanya. Langkah 1–5 di bawah
-untuk blok Threads berlaku lagi bila suatu akun aktif di Threads.
+API Threads), jadi keluarannya hanya blok `=== Instagram @lantip.ai.id … ===`. Bila keluarannya "Tidak ada yang
+dilaporkan: tidak ada akun Threads aktif dan tidak ada akun Instagram.", sampaikan kalimat itu ke Telegram apa
+adanya. Langkah T1–T4 untuk blok Threads berlaku lagi bila suatu akun aktif di Threads.
 
 1. Ambil data dan susun laporan (semua akun, atau `--akun <nama>` bila pemilik menyebut satu akun):
    ```bash
    {SKILL_DIR}/scripts/jalankan laporan buat
    ```
-   Keluaran berisi satu blok per akun Threads aktif, diawali `=== @handle (akun <nama>, minggu <YYYY-Www>) ===`,
-   lalu blok Instagram.
-   Isinya sudah dihitung skrip dari Threads API: ringkasan, follower, utas teratas, pola, minggu lalu (angka final), tautan.
-   **Jangan mengubah angka apa pun.**
-2. Untuk tiap akun, tulis **3 saran minggu depan** yang konkret dan berdasar pola di blok itu (kategori/waktu/format/visual
-   yang ramai atau sepi, utas dengan reply terbanyak, hook yang berhasil). Jangan mengarang angka. Bila datanya sedikit
-   (≤ 2 utas), katakan bahwa polanya belum bisa disimpulkan.
-3. Kirim **satu pesan Telegram per akun** (bukan WhatsApp): blok laporan akun itu (tanpa baris `===`), lalu
-   ```
-   💡 Saran minggu depan:
-   1. ...
-   2. ...
-   3. ...
-   ```
+   Angka sudah dihitung skrip dari API (dan disimpan). **Jangan mengubah angka apa pun.**
+
+### Blok Instagram (`=== Instagram @handle (akun <nama>, minggu <YYYY-Www>) ===`)
+Isinya: follower, ringkasan minggu ini, postingan teratas/tersepi, minggu lalu (angka final), **pola 8 minggu**
+(rubrik, kategori, jam, hari, visual — rata-rata reach = "paling ramai", rasio interaksi/reach, jumlah postingan),
+tautan teratas, lalu satu baris `[untuk agen] Rencana minggu <YYYY-Www> (<senin> s.d. <minggu>) … Slot: …`.
+
+I1. **Susun rencana konten minggu depan** dari pola itu, untuk minggu dan slot yang disebut baris `[untuk agen]`:
+   - Satu entri per hari per slot yang ingin diarahkan (boleh semua 7 hari × slot). `topik` = topik konkret untuk
+     rubrik otomatis (`jam08` Deep Dive, `jam16` Kisah Nyata), dan **arah/tema** untuk Berita AI (`ai1`/`ai2`),
+     karena beritanya baru diketahui di hari itu (mis. "utamakan rilis model open-source" bukan judul berita).
+   - Dasarkan pada data: perbanyak yang ramai (rubrik/kategori/hari dengan reach dan rasio tertinggi), perbaiki yang
+     sepi, dan cek topik yang sudah dipakai (`jalankan antrian riwayat --hari 30`). Jangan mengulang topik lama.
+   - Topik harus sesuai rubrik slotnya dan tema akun; jangan merencanakan hal yang belum pasti sumbernya.
+   - Bila datanya sedikit (blok menulis "Data masih sedikit"), tetap buat rencana, tetapi katakan di `fokus` bahwa
+     ini masih eksperimen (variasikan topik/sudut untuk mengumpulkan data), bukan kesimpulan.
+   - Jam tayang tidak bisa diubah lewat rencana (tetap `JADWAL_IG`). Bila pola jam/hari menunjukkan jam lain lebih
+     ramai, tulis sebagai **catatan untuk pemilik** di `catatan`; pemilik yang memutuskan perubahan jadwal.
+I2. Simpan (skrip memvalidasi tanggal, slot, topik):
    ```bash
-   hermes send --to telegram:{{TELEGRAM}} "<laporan + saran>"
+   {SKILL_DIR}/scripts/jalankan laporan rencana-simpan --akun <nama> --minggu <YYYY-Www> <<'JSON'
+   {"fokus": "1–3 kalimat arah minggu depan",
+    "slot": [{"tanggal": "YYYY-MM-DD", "slot": "jam08", "topik": "…", "alasan": "pola yang mendasarinya"}, …],
+    "catatan": ["catatan untuk pemilik, mis. usulan jam tayang"]}
+   JSON
    ```
-4. Simpan saran sebagai acuan utas berikutnya (teks saran lewat stdin):
+   Bila `GAGAL VALIDASI`, perbaiki lalu simpan ulang. Keluarannya = teks rencana (`🗓️ Rencana konten …`).
+I3. Kirim **satu pesan Telegram per akun**: blok laporan (tanpa baris `===` dan **tanpa** baris `[untuk agen]`),
+   lalu teks rencana dari langkah I2:
+   ```bash
+   hermes send --to telegram:{{TELEGRAM}} "<laporan + rencana>"
+   ```
+   Pesan terlalu panjang (> 4000 karakter): kirim laporan dan rencana sebagai dua pesan.
+I4. Pemilik bisa meminta perubahan rencana lewat WhatsApp/Telegram ("ganti rencana Rabu jam16 jadi …"): ubah entri
+   itu, simpan ulang **seluruh** JSON dengan `rencana-simpan` (menggantikan yang lama), kirim teks barunya.
+
+### Blok Threads (bila ada akun aktif di Threads; diawali `=== @handle (akun <nama>, minggu <YYYY-Www>) ===`)
+T1. Tulis **3 saran minggu depan** yang konkret dan berdasar pola di blok itu (kategori/waktu/format/visual yang ramai
+   atau sepi, utas dengan reply terbanyak, hook yang berhasil). Jangan mengarang angka. Bila datanya sedikit
+   (≤ 2 utas), katakan bahwa polanya belum bisa disimpulkan.
+T2. Kirim satu pesan Telegram per akun: blok itu (tanpa `===`), lalu `💡 Saran minggu depan:` + 3 saran.
+T3. Simpan saran (teks lewat stdin):
    ```bash
    {SKILL_DIR}/scripts/jalankan laporan saran --akun <nama> --minggu <YYYY-Www> <<'SARAN'
    1. ...
-   2. ...
-   3. ...
    SARAN
    ```
-5. Blok yang berisi `⚠️ Laporan … gagal` dikirim apa adanya ke pemilik (mis. token belum punya izin
-   `threads_manage_insights`), tanpa saran.
-6. Blok `=== Instagram @handle … ===` (akun yang punya `IG_*` di `.env`, postingan Instagram minggu ini dari
-   Mode 7): kirim sebagai pesan Telegram tersendiri apa adanya (tanpa baris `===`), **tanpa saran** dan tanpa
-   `laporan saran`.
-7. Balasan akhir cron cukup ringkas, sesuai yang dikirim, mis. "Laporan mingguan Instagram @lantip.ai.id terkirim."
-   Bila diminta lewat WhatsApp
-   (`threads laporan`), laporannya tetap ke Telegram; di WhatsApp cukup balas "📊 Laporan sudah dikirim ke Telegram."
+T4. Blok yang berisi `⚠️ Laporan … gagal` dikirim apa adanya ke pemilik (mis. token belum punya izin
+   `threads_manage_insights` / token Instagram kedaluwarsa), tanpa saran atau rencana.
+
+**Balasan akhir cron** cukup ringkas, mis. "Laporan performa + rencana minggu 2026-W52 @lantip.ai.id terkirim."
+Bila diminta lewat WhatsApp (`threads laporan`), laporannya tetap ke Telegram; di WhatsApp cukup balas
+"📊 Laporan sudah dikirim ke Telegram." Pemilik juga bisa bertanya "rencana minggu ini?" → `{SKILL_DIR}/scripts/
+jalankan laporan rencana` (tanpa `--slot`), kirim hasilnya.
 
 ## Mode 6 — Posting otomatis tanpa usulan (cron "Threads buat <slot>": "Mode 6: akun=…, slot=…")
 
@@ -545,6 +565,11 @@ melaporkan tautannya ke Telegram.
 
 0. **Baca rubrik slot dulu:** `{SKILL_DIR}/scripts/jalankan antrian rubrik --slot <slot>` — isi, format, visual,
    syarat, dan topik slot itu yang sudah dipakai (jangan diulang). Ikuti juga *Aturan rubrik* di bagian Jadwal.
+   Lalu **baca rencana konten** slot itu hari ini (dari laporan performa Mode 5):
+   `{SKILL_DIR}/scripts/jalankan laporan rencana --tanggal <hari ini> --slot <slot>`. Bila ada entri, pakai topiknya
+   — kecuali tidak lolos aturan di bawah (sumber tidak bisa diverifikasi, sudah pernah dipakai, di luar rubrik);
+   dalam hal itu pilih topik lain yang tetap searah dengan `Fokus minggu ini`, dan sebutkan alasannya di balasan
+   akhir cron.
 1. Ikuti **Mode 1 langkah 1–4** untuk akun slot itu (tema akun & rubrik slot!), tetapi buat **1 konten saja**
    (bukan 2 opsi) dan **jangan kirim apa pun ke WhatsApp**. Riset cukup secukupnya untuk satu konten. Cek juga topik
    hari ini di kedua akun (`antrian status`, `antrian riwayat --hari 7`) agar tidak berulang.
@@ -678,7 +703,9 @@ pernah diposting. **Kamu tidak boleh menyetujui draf sendiri.**
 
 ### Langkah A — Membuat draf (pesan cron "Mode 9 (Berita AI): akun=bisnis, slot=ai1,ai2")
 1. Baca rubrik kedua slot: `{SKILL_DIR}/scripts/jalankan antrian rubrik --slot ai1` (lalu `--slot ai2`) — berita
-   AI 7 hari terakhir tercantum di sana; jangan diulang.
+   AI 7 hari terakhir tercantum di sana; jangan diulang. Baca juga arah dari rencana konten:
+   `{SKILL_DIR}/scripts/jalankan laporan rencana --tanggal <hari ini> --slot ai1` (dan `ai2`). Arah itu hanya
+   preferensi saat memilih di antara berita yang ada; berita tetap harus ≤ 24 jam dan bersumber.
 2. Riset berita AI ≤ 24 jam terakhir (lihat `referensi/sumber-tren.md`): rilis model/produk, makalah penting,
    kebijakan/regulasi AI, angka adopsi. Utamakan sumber primer (blog resmi, makalah arXiv, pengumuman) dan media
    teknologi kredibel; **baca sendiri** setiap sumber yang dipakai. Pilih **dua berita berbeda** (perusahaan/topik

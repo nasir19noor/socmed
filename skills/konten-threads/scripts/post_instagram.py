@@ -357,52 +357,6 @@ def refresh() -> None:
     print(f"Token Instagram akun {AKUN} diperbarui" + (f", berlaku ±{hari} hari." if hari else "."))
 
 
-def nilai(item: dict) -> int:
-    if "total_value" in item:
-        return int(item["total_value"].get("value") or 0)
-    v = item.get("values") or [{}]
-    return int(v[-1].get("value") or 0)
-
-
-def angka(n: int) -> str:
-    return f"{n:,}".replace(",", ".")
-
-
-def laporan(akun: str, mulai: dt.datetime, akhir: dt.datetime, label: str) -> str:
-    """Blok laporan mingguan Instagram satu akun (dipanggil laporan.py buat). Angka langsung dari API."""
-    global AKUN
-    AKUN = akun
-    baris = []
-    tgl = mulai.date()
-    while tgl <= akhir.date():
-        for slot, s in antrian.muat(tgl.isoformat())["slot"].items():
-            ig = s.get("ig") or {}
-            if ig.get("status") == "terposting" and ig.get("media_id") and antrian.akun_slot(s) == akun:
-                o = s["opsi"][s["disetujui"] - 1]
-                m = {"reach": 0, "likes": 0, "comments": 0, "saved": 0, "shares": 0}
-                try:
-                    for it in get(f"{ig['media_id']}/insights", metric=",".join(m)).get("data", []):
-                        m[it["name"]] = nilai(it)
-                except Exception:
-                    pass  # postingan dihapus / insight belum tersedia
-                baris.append((tgl.isoformat(), slot, o.get("topik") or o["posts"][0][:50], ig.get("tautan", ""), m))
-        tgl += dt.timedelta(days=1)
-    u = get(user_id(), fields="followers_count")
-    handle = antrian.handle_akun(akun)
-    out = [f"📸 Laporan Instagram {handle} — {label}", f"Follower: {angka(int(u.get('followers_count') or 0))}"]
-    if not baris:
-        out.append("Belum ada postingan minggu ini.")
-        return "\n".join(out)
-    tot = {k: sum(b[4][k] for b in baris) for k in ("reach", "likes", "comments", "saved", "shares")}
-    out.append(f"{len(baris)} postingan · reach {angka(tot['reach'])} · suka {angka(tot['likes'])} · komentar "
-               f"{angka(tot['comments'])} · disimpan {angka(tot['saved'])} · dibagikan {angka(tot['shares'])}")
-    out.append("\nTeratas (reach):")
-    for i, (t, slot, topik, link, m) in enumerate(sorted(baris, key=lambda b: -b[4]["reach"])[:3], 1):
-        out.append(f"{i}. {topik} ({t}, {slot}) — reach {angka(m['reach'])}, disimpan {angka(m['saved'])}"
-                   + (f"\n   {link}" if link else ""))
-    return "\n".join(out)
-
-
 def main():
     pt.muat_env()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
