@@ -6,9 +6,10 @@
 > (`antrian.JADWAL_IG`, see "Instagram" below): 10:00 Deep Dive (`jam08`) and 19:00 Kisah
 > Nyata (`jam16`), both carousels — plus up to two **Berita AI** carousels (`ai1` 12:00,
 > `ai2` 15:00) drafted at 08:00 and posted only if the owner taps Setuju in Telegram (see
-> "Berita AI pipeline" below). Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
+> "Berita AI pipeline" below), plus an on-demand **repurpose** carousel (`rp1` 17:00, same
+review flow; see "Repurpose"). Fun Fact, Kutipan Tokoh, Tips & Trik, Kisah Fiktif and
 > Berita are not published anywhere. A daily 07:00 WhatsApp greeting goes to every
-> number in Hermes's `WHATSAPP_ALLOWED_USERS` (see "Greeting" below). Cron = **9 jobs**. After merging a change
+> number in Hermes's `WHATSAPP_ALLOWED_USERS` (see "Greeting" below). Cron = **10 jobs**. After merging a change
 > like this (including the greeting), the owner runs **Actions → Deploy konten-threads → Run workflow** with
 > **reset_cron** ticked once; a push alone never touches cron, so the old jobs would keep running.
 >
@@ -56,6 +57,7 @@ skills/konten-threads/          the Hermes skill — copied to ~/.hermes/skills/
   scripts/telegram.py           Berita AI draft previews + Setuju/Revisi/Buang reply keyboard via the Bot API
   scripts/laporan.py            weekly report: Threads Insights + Instagram block, SQLite, plan commands
   scripts/laporan_ig.py         Instagram performance (8-week patterns) + next week's content plan
+  scripts/repurpose.py          article / YouTube video → thread, IG carousel (rp1), Reels script, newsletter
 pasang.sh                       installs/updates the skill on the host, filling in the owner's number
 cron-setup.sh                   registers the Hermes cron jobs (WIB; currently 9)
 tests/                          pytest + Hypothesis suite (run on a dev machine, not the host)
@@ -104,7 +106,7 @@ every update.
 
 **Modes** (SKILL.md; Mode 7 = Instagram, see "Instagram" below; Mode 8 =
 morning greeting, see "Greeting"; Mode 9 = Berita AI drafts reviewed in
-Telegram, see "Berita AI pipeline"):
+Telegram, see "Berita AI pipeline"; Mode 10 = repurpose, see "Repurpose"):
 1. **Proposals** — only for owner requests ("buatkan konten …") and manual
    slots: research on the account's theme, 2 options, visuals, `antrian
    simpan`, each option to WhatsApp, wait for `OK`. Scheduled slots of both
@@ -181,10 +183,10 @@ Telegram, see "Berita AI pipeline"):
    content rules apply (SKILL.md Mode 6), since nobody reviews before it
    goes live.
 
-**Cron** (`cron-setup.sh`): **9 jobs** (was 6, before that 5, 11, 17): 2 "Threads buat <source
+**Cron** (`cron-setup.sh`): **10 jobs** (was 9, 6, 5, 11, 17): 2 "Threads buat <source
 slot>" (`jam08` 09:00, `jam16` 18:00), "Threads berita AI" (08:00, Mode 9, drafts
-`ai1`+`ai2`), 4 "Threads instagram <ig slot>" (`ig10` 10:00, `ig12` 12:00, `ig15`
-15:00, `ig19` 19:00), the weekly report, and "Threads sapa pagi" (07:00, see
+`ai1`+`ai2`), 5 "Threads instagram <ig slot>" (`ig10` 10:00, `ig12` 12:00, `ig15`
+15:00, `ig17` 17:00, `ig19` 19:00), the weekly report, and "Threads sapa pagi" (07:00, see
 "Greeting"). Names keep the
 `Threads ` prefix so `reset` removes jobs from every older version.
 `N_JOB = N_SLOT*2 + N_IG_BUAT + N_TINJAU + N_IG + 2` (report + greeting; 2 without IG env;
@@ -200,9 +202,9 @@ API call, `daftar_akun()` leaves them out of the Threads report, and
 default to `antrian.AKUN_MANUAL`, which is now `None`, so a manual `simpan`
 exits with "Tidak ada akun Threads aktif". JADWAL/RUBRIK/TEMA/OTOMATIS are
 unchanged, so re-enabling = remove the account from `NONAKTIF` + deploy with
-reset_cron (only `bisnis`: 21 jobs = 7 buat + 7 posting + 2 instagram
-cross-posts + berita AI + 2 Berita AI instagram + report + greeting; both: 45 —
-`ai1`/`ai2` stay Instagram-only either way). Threads slots, times, days and formats come from `python3
+reset_cron (only `bisnis`: 22 jobs = 7 buat + 7 posting + 2 instagram
+cross-posts + berita AI + 3 review-slot instagram + report + greeting; both: 46 —
+`ai1`/`ai2`/`rp1` stay Instagram-only either way). Threads slots, times, days and formats come from `python3
 skills/konten-threads/scripts/antrian.py cron-tabel` (one line per slot:
 akun slot menit_buat jam_buat menit_posting jam_posting hari format;
 hari `*` or 0–6) and Instagram slots from `antrian.py cron-ig` (8 columns:
@@ -427,8 +429,10 @@ before `media_publish` removes `ig` (retryable, exit 1), during/after sets
 --slot S` clears it). Slides are deleted after a successful post (kept on
 dry-run/failure under `konten-threads/instagram/<date>_<slot>/`).
 
-**Berita AI pipeline** (`antrian.TINJAU = ("ai1", "ai2")`, `JAM_TINJAU =
-"08:00"`, `telegram.py`, SKILL.md Mode 9). `ai1`/`ai2` are `bisnis` slots in
+**Berita AI pipeline** (`antrian.BERITA_AI = ("ai1", "ai2")`, part of `TINJAU =
+BERITA_AI + REPURPOSE`; `JAM_TINJAU = "08:00"`, `telegram.py`, SKILL.md Mode 9;
+everything below about review slots also applies to `rp1`, except that `rp1` has
+no create job: `cron-tinjau` lists only `BERITA_AI`). `ai1`/`ai2` are `bisnis` slots in
 `JADWAL` (nominal times 12:00/15:00), rubric "Berita AI" (panjang carousel,
 `sumber` required, 7-day topic memory), and sources of `JADWAL_IG` `ig12`/`ig15`
 (an import-time check requires every `TINJAU` slot to be a `JADWAL_IG` source).
@@ -459,6 +463,36 @@ poller and never reach us; the script only sends and never calls
 `getUpdates`, so it does not fight the gateway. Approval comes only from the
 owner's Telegram chat; the agent must never approve a draft itself. Exit
 codes: 0 sent, 2 nothing pending, 1 error (token never in error text).
+
+**Repurpose** (`repurpose.py`, stdlib + optional `yt-dlp`; SKILL.md Mode 10;
+triggered by the owner on WhatsApp or Telegram: "repurpose <url>"). `ambil <url>`
+→ `cek_url` (http(s) only; host must not resolve to a private/loopback/
+link-local/reserved address — simple SSRF guard), then YouTube (`POLA_YOUTUBE`)
+via `yt_dlp` subtitles (manual before automatic, `id` then `en`, VTT →
+`teks_vtt`), or an article via `unduh` (≤ 5 MB) + `teks_artikel` (an
+`HTMLParser` that keeps p/h/li/blockquote/pre inside `<article>`, else `<main>`,
+else `<body>`, skipping nav/aside/footer/script…; og:title first). `--judul` /
+`--stdin` take the text from stdin instead (pages needing JS, videos without
+captions — the agent reads them with its own tools). < 400 chars of text →
+exit 1 asking for that fallback. Stored as
+`$KONTEN_DATA_DIR/../repurpose/<YYYY-MM-DD-NN>/sumber.json`. `simpan <id>`
+validates the four outputs (thread 3–10 posts ≤ 500 via `panjang_threads`;
+carousel via `antrian.validasi_opsi(…, "rp1")`; Reels 15–90 s, ≥ 3 scenes with
+waktu/visual/narasi; newsletter subject ≤ 90, preview ≤ 150, body ≥ 300; the
+source URL must appear in the thread, `carousel.sumber`, the Reels caption and
+the newsletter body; `DALIL` over everything), then saves the carousel into
+the queue as slot `rp1` (`menunggu`, tagged `repurpose: <id>`) by calling
+`antrian.cmd_simpan` in-process with stdin swapped (same rules, works with a
+patched `antrian.DATA` in tests), and only then writes hasil.json, utas.md,
+reels.md, newsletter.md. `kirim <id>` sends the thread and Reels script as text
+(`telegram.kirim_teks`, split at 4096), the newsletter as a document
+(`sendDocument`), and — only if `rp1` on that date is still `menunggu` and
+belongs to this id — the carousel preview + keyboard via
+`telegram.kirim_draf/kirim_tombol`. One `rp1` per day: a second request
+replaces a pending draft; an `ig_terkunci` slot refuses. Only the carousel is
+ever published; thread (Threads disabled), Reels script and newsletter are
+deliverables for the owner. `laporan_ig.slot_akun` leaves `REPURPOSE` out, so
+the weekly plan never schedules `rp1`.
 
 **Greeting** (`sapa.py`, stdlib only, SKILL.md Mode 8). Cron "Threads sapa
 pagi" (`0 7 * * *` Asia/Jakarta, no skill attached, delivered to
@@ -533,8 +567,9 @@ opted-in.
 - **Run scripts through `scripts/jalankan`**, never `python3 x.py`
   directly: it picks the venv (`KONTEN_VENV`, default
   `$HOME/projects/threads/venv`) where Playwright lives. Only the
-  renderers need packages (Playwright); everything else is the Python
-  standard library — keep it that way.
+  renderers need packages (Playwright), plus optional `yt-dlp` for YouTube
+  in `repurpose`; everything else is the Python standard library — keep it
+  that way.
 - **Secrets live only in `~/.hermes/.env`** on the host
   (`THREADS_PEMILIK`, `THREADS_TELEGRAM`, `THREADS_USER_ID`, `THREADS_ACCESS_TOKEN`,
   `IMGBB_API_KEY`, optional `KONTEN_VENV`, `THREADS_HANDLE`). `post_threads.py` reads that file
@@ -589,7 +624,8 @@ KONTEN_DATA_DIR=/tmp/antrian ./jalankan post_threads --slot jam08 --dry-run     
 ./jalankan render_visual --kategori lokal --judul "Uji *visual*" --isi "Tes" --out /tmp/uji.png
 ./jalankan sapa --dry-run      # on the host: masked recipients + text, sends and logs nothing
 KONTEN_DATA_DIR=/tmp/antrian ./jalankan telegram draf --dry-run   # renders pending ai1/ai2 drafts, sends nothing
+KONTEN_DATA_DIR=/tmp/antrian ./jalankan repurpose kirim <id> --dry-run  # prints thread/Reels/newsletter + carousel
 ```
 
-`post_threads` without `--dry-run`, `sapa` / `telegram` without `--dry-run`, and anything with `hermes send` or `hermes cron create`, acts on the real account and real WhatsApp
+`post_threads` without `--dry-run`, `sapa` / `telegram` / `repurpose kirim` without `--dry-run`, and anything with `hermes send` or `hermes cron create`, acts on the real account and real WhatsApp
 numbers — do not run those to test.

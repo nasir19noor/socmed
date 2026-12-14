@@ -1,7 +1,7 @@
 ---
 name: konten-threads
-description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting hanya ke Instagram: 10.00 Deep Dive dan 19.00 Kisah Nyata otomatis (cron Mode 6 + Mode 7), plus 2 draf Berita AI tiap pagi yang ditinjau pemilik di Telegram (Setuju/Revisi/Buang, Mode 9) dan tayang 12.00/15.00 bila disetujui, plus sapa pagi WhatsApp 07.00 ke nomor allowlist (cron Mode 8). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
-version: 1.25.0
+description: Riset topik sesuai tema akun, buat konten berbahasa Indonesia lengkap dengan visual, lalu posting otomatis. Threads saat ini nonaktif untuk kedua akun; @lantip.ai.id posting hanya ke Instagram: 10.00 Deep Dive dan 19.00 Kisah Nyata otomatis (cron Mode 6 + Mode 7), plus 2 draf Berita AI tiap pagi yang ditinjau pemilik di Telegram (Setuju/Revisi/Buang, Mode 9) dan tayang 12.00/15.00 bila disetujui, plus repurpose atas permintaan (artikel/video YouTube → utas, carousel 17.00 bila disetujui, skrip Reels, newsletter; Mode 10), plus sapa pagi WhatsApp 07.00 ke nomor allowlist (cron Mode 8). Dipakai juga oleh permintaan dari WhatsApp, dan WAJIB dipakai saat pemilik ({{PEMILIK}}) mengirim pesan yang diawali kata "threads" (trigger manual).
+version: 1.26.0
 platforms: [linux]
 metadata:
   hermes:
@@ -44,16 +44,18 @@ Instagram**, di jam Instagram (`antrian.JADWAL_IG`):
 |--------|-------------|------------------|--------|---------------------|-------------|
 | 08.00 | `ai1` | `ig12` 12.00 | **Berita AI** (Mode 9) | **carousel** | **pemilik, di Telegram** |
 | 08.00 | `ai2` | `ig15` 15.00 | **Berita AI** (Mode 9) | **carousel** | **pemilik, di Telegram** |
+| atas permintaan | `rp1` | `ig17` 17.00 | **Repurpose** (Mode 10) | **carousel** | **pemilik, di Telegram** |
 | 09.00 | `jam08` | `ig10` 10.00 | **Deep Dive** | panjang → **carousel** | otomatis |
 | 18.00 | `jam16` | `ig19` 19.00 | **Kisah Nyata** | panjang → **carousel** | otomatis |
 
 Konten tetap disimpan dengan **nama slot sumbernya** (`antrian simpan --slot jam08`, `post_instagram --dari jam08`);
-`ig10`, `ig12`, `ig15`, `ig19` hanya nama jadwal Instagram. Job cron (9): `Threads buat <slot>` (Mode 6, 60 menit
+`ig10`, `ig12`, `ig15`, `ig17`, `ig19` hanya nama jadwal Instagram. Job cron (10): `Threads buat <slot>` (Mode 6, 60 menit
 sebelum tayang untuk panjang, 30 menit untuk pendek) untuk `jam08`/`jam16`, `Threads berita AI` 08.00 (Mode 9,
 membuat draf `ai1` dan `ai2`), `Threads instagram <ig>` (Mode 7) per baris tabel, ditambah laporan mingguan (Mode 5)
 dan `Threads sapa pagi` 07.00 WIB (Mode 8, sapaan WhatsApp ke nomor allowlist, bukan konten).
-`ai1`/`ai2` (`antrian.TINJAU`) **tidak pernah otomatis disetujui**: job Instagram 12.00/15.00 hanya memposting draf
-yang sudah disetujui pemilik; draf yang masih menunggu atau dibuang dilewati.
+`ai1`/`ai2`/`rp1` (`antrian.TINJAU`) **tidak pernah otomatis disetujui**: job Instagram 12.00/15.00/17.00 hanya
+memposting draf yang sudah disetujui pemilik; draf yang masih menunggu atau dibuang dilewati. `rp1` tidak punya job
+pembuat: drafnya dibuat saat pemilik meminta repurpose (Mode 10).
 Job Instagram dan job pembuatnya hanya terdaftar bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `.env`.
 Slot `bisnis` lain (`jam10` Kisah Fiktif, `jam12` Fun Fact, `jam14` Kutipan Tokoh, `jam18` Tips & Trik, `jam20`
 Berita) dan semua slot `utama` **tidak dibuat dan tidak dipublikasikan** di mana pun selama Threads nonaktif.
@@ -619,7 +621,7 @@ Setelah Instagram mengklaim/memposting konten itu, ketiganya ditolak (lihat Mode
 Konten slot sumber diposting ke Instagram (JPEG 1080×1350) di akun Instagram akun slot itu (sekarang hanya
 @lantip.ai.id; jadwal di tabel bagian Jadwal, `antrian.JADWAL_IG`). Tidak ada konten baru yang dibuat dan tidak ada
 usulan. Ada dua jenis slot, dibedakan otomatis oleh skrip:
-- **Khusus Instagram** (akun slot nonaktif di Threads, atau slot Berita AI `ai1`/`ai2`; saat ini semua slot):
+- **Khusus Instagram** (akun slot nonaktif di Threads, atau slot tinjauan `ai1`/`ai2`/`rp1`; saat ini semua slot):
   memposting konten yang dibuat Mode 6 (otomatis `disetujui`) atau draf Mode 9 yang sudah **disetujui pemilik di
   Telegram**, dan tersimpan **`disetujui`**. Rubrik **panjang** (`jam08`, `jam16`) = **carousel** (sampul gambar, satu
   slide per postingan, penutup; maks. 10). Rubrik **pendek** (bila kelak dijadwalkan) = **satu gambar** (gambar
@@ -642,9 +644,11 @@ usulan. Ada dua jenis slot, dibedakan otomatis oleh skrip:
      - sudah/sedang diposting ke Instagram (`memposting`/`terposting`, mis. sudah diposting manual atau job ganda):
        cek `antrian status` dan laporkan tautannya bila ada.
      - cross-post: "belum terposting di Threads", atau akun nonaktif di Threads.
-     - Slot Berita AI (`ai1`/`ai2`) berstatus `menunggu` atau `dilewati`: draf belum disetujui atau dibuang
-       pemilik. Laporkan singkat: "Berita AI ai1 belum disetujui, Instagram 12.00 dilewati." Jika pemilik
-       menyetujuinya nanti, draf langsung diposting (Mode 9 langkah B).
+     - Slot tinjauan (`ai1`/`ai2`/`rp1`) berstatus `menunggu` atau `dilewati`: draf belum disetujui atau dibuang
+       pemilik. Laporkan singkat: "Berita AI ai1 belum disetujui, Instagram 12.00 dilewati." Slot `rp1` tanpa
+       draf hari itu (tidak ada permintaan repurpose) **tidak perlu dilaporkan sebagai masalah**: cukup
+       "Tidak ada repurpose hari ini." Jika pemilik menyetujui drafnya nanti, draf langsung diposting (Mode 9
+       langkah B).
      **Jangan** menjalankan ulang, **jangan** membuat konten di sini, dan **jangan** memposting ke Threads.
    - Gagal sebelum publish (render, imgbb, membuat container): status `ig` dihapus, kode 1; laporkan errornya. Aman
      dijalankan ulang bila pemilik meminta.
@@ -729,25 +733,76 @@ pernah diposting. **Kamu tidak boleh menyetujui draf sendiri.**
    Bila riset tidak menemukan berita yang layak untuk salah satu slot, simpan satu draf saja dan sebutkan alasannya;
    jangan mengisi dengan berita lama atau tidak bersumber.
 
-### Langkah B — Tombol dari pemilik di Telegram
-Menekan tombol mengirim teks biasa ke bot. Terima **hanya** dari chat pemilik `{{TELEGRAM}}`; dari chat lain balas
+### Langkah B — Tombol dari pemilik di Telegram (semua slot tinjauan: `ai1`, `ai2`, `rp1`)
+Di bawah, `<slot>` = slot yang disebut tombol (mis. `ai1`, `rp1`). Menekan tombol mengirim teks biasa ke bot. Terima **hanya** dari chat pemilik `{{TELEGRAM}}`; dari chat lain balas
 "Maaf, tinjauan draf hanya untuk pemilik akun." dan jangan menjalankan skrip apa pun.
-- **"✅ Setuju aiN"** → `{SKILL_DIR}/scripts/jalankan antrian setujui --slot aiN --opsi 1`.
+- **"✅ Setuju <slot>"** → `{SKILL_DIR}/scripts/jalankan antrian setujui --slot <slot> --opsi 1`.
   - Jika keluarannya berisi `TAYANG_LEWAT` (jam tayang sudah lewat, job Instagram sudah melewatinya), langsung
-    jalankan **sekali** perintah yang disebutkan: `{SKILL_DIR}/scripts/jalankan post_instagram --dari aiN --tanggal
+    jalankan **sekali** perintah yang disebutkan: `{SKILL_DIR}/scripts/jalankan post_instagram --dari <slot> --tanggal
     <tanggal>`, lalu balas tautannya.
-  - Jika belum lewat, balas: "✅ aiN disetujui, tayang di Instagram HH.MM WIB."
-- **"🗑 Buang aiN"** → `{SKILL_DIR}/scripts/jalankan antrian skip --slot aiN`, balas "🗑 Draf aiN dibuang."
-- **"✏️ Revisi aiN"** → tanyakan singkat apa yang perlu diubah (kecuali pemilik sudah menuliskannya di pesan yang
+  - Jika belum lewat, balas: "✅ <slot> disetujui, tayang di Instagram HH.MM WIB."
+- **"🗑 Buang <slot>"** → `{SKILL_DIR}/scripts/jalankan antrian skip --slot <slot>`, balas "🗑 Draf <slot> dibuang."
+- **"✏️ Revisi <slot>"** → tanyakan singkat apa yang perlu diubah (kecuali pemilik sudah menuliskannya di pesan yang
   sama, mis. "Revisi ai1: judulnya kurang menarik"). Setelah jelas: perbaiki opsinya (ikuti aturan langkah A),
-  simpan dengan `{SKILL_DIR}/scripts/jalankan antrian ganti --slot aiN --opsi 1 <<'JSON' … JSON` (persetujuan
+  (untuk `rp1`: tetap setia pada sumber repurpose-nya, `sumber` tetap URL itu)
+  simpan dengan `{SKILL_DIR}/scripts/jalankan antrian ganti --slot <slot> --opsi 1 <<'JSON' … JSON` (persetujuan
   lama gugur; status kembali `menunggu`), lalu kirim pratinjau baru: `{SKILL_DIR}/scripts/jalankan telegram draf
-  --slot aiN`. Jangan menyetujuinya sendiri.
+  --slot <slot>`. Jangan menyetujuinya sendiri.
 - Setelah Setuju atau Buang, perbarui tombol: `{SKILL_DIR}/scripts/jalankan telegram tombol` (menampilkan tombol
   draf yang masih menunggu, atau menghapus papan tombol bila semuanya sudah ditinjau).
 - Kode keluar ≠ 0 dari `antrian` (mis. draf sudah tayang di Instagram, atau tanggal lain): sampaikan pesannya apa
   adanya. Tombol selalu untuk draf **hari ini**; draf hari sebelumnya sudah kedaluwarsa.
-- Perintah teks yang sama juga diterima tanpa ikon ("setuju ai1", "buang ai2", "revisi ai1: …").
+- Perintah teks yang sama juga diterima tanpa ikon ("setuju ai1", "buang rp1", "revisi ai1: …").
+- Revisi `rp1` hanya mengubah **carousel**. Bila pemilik ingin utas/Reels/newsletter repurpose diubah, ubah teksnya
+  dan kirim ulang lewat Mode 10 langkah 4–5 (`repurpose simpan` lalu `repurpose kirim`).
+
+## Mode 10 — Repurpose: satu artikel/video → utas, carousel, skrip Reels, newsletter (atas permintaan)
+
+Pemicu: pesan **pemilik** (WhatsApp {{PEMILIK}} atau Telegram `{{TELEGRAM}}`) seperti "repurpose <url>", "olah
+<url>", "jadikan konten <url>". Dari nomor/chat lain: tolak dengan sopan, tanpa menjalankan skrip. Hasil selalu
+dikirim ke **Telegram**; di WhatsApp cukup balas "♻️ Sedang diolah, hasilnya di Telegram."
+
+Keempat keluaran untuk @lantip.ai.id (tema teknologi; gaya sesuai `referensi/contoh-postingan.md` dan
+`gaya-bahasa.md`). **Hanya carousel yang bisa tayang** (Instagram slot `rp1`, `ig17` 17.00, setelah disetujui);
+utas Threads (Threads nonaktif), skrip Reels, dan newsletter adalah teks/berkas siap pakai untuk pemilik.
+
+1. Ambil sumber:
+   ```bash
+   {SKILL_DIR}/scripts/jalankan repurpose ambil <url>
+   ```
+   Keluarannya: `ID: YYYY-MM-DD-NN`, judul, dan **teks sumber**. Artikel diambil dari HTML; video YouTube dari
+   subtitle (perlu `yt-dlp` di venv). Bila gagal (halaman butuh JavaScript/berbayar, video tanpa subtitle, yt-dlp
+   belum ada), baca sumbernya dengan alatmu sendiri lalu kirim teksnya:
+   `{SKILL_DIR}/scripts/jalankan repurpose ambil <url> --judul "<judul>" <<'TEKS' … TEKS`. Jika tetap tidak bisa
+   dibaca, katakan apa adanya ke pemilik; **jangan** menulis dari judul atau ingatan saja.
+2. Baca teks sumber utuh. Tentukan 3–5 gagasan inti. **Olah, jangan menyalin**: kata-kata sendiri, kutipan langsung
+   maksimal satu-dua kalimat pendek dengan tanda kutip, angka dan klaim hanya yang ada di sumber, sebut sumbernya.
+   Tambahkan sudut yang relevan untuk pembaca Indonesia hanya bila jelas sebagai opini. Tanpa pengalaman pribadi
+   karangan. Sumber yang memuat SARA, politik partisan, hoaks, atau isu berisiko lain: tolak dan jelaskan.
+3. Tulis keempat keluaran dalam satu JSON:
+   - `utas`: 3–10 postingan (masing-masing ≤ 500 karakter), postingan 1 = hook, terakhir menyebut URL sumber.
+   - `carousel`: satu opsi Instagram seperti Mode 6 slot khusus Instagram (tanpa kata Threads/utas; caption =
+     postingan 1): `topik`, `kategori`, `tag`, `posts` 4–7, `sumber` = [URL sumber, …], `format` "panjang",
+     `gambar` opsional (render dengan `--slot rp1`).
+   - `reels`: `judul`, `durasi` 15–90 detik, `adegan` ≥ 3 (`waktu` mis. "0-3", `visual`, `narasi`, `teks_layar`
+     opsional; 3 detik pertama = hook), `caption` yang menyebut URL sumber.
+   - `newsletter`: `subjek` ≤ 90, `pratinjau` ≤ 150, `isi` Markdown ≥ 300 karakter (pembuka, poin-poin, kenapa
+     penting, penutup), URL sumber di dalamnya.
+4. Simpan (memvalidasi semuanya dan memasukkan carousel ke antrian `rp1` hari ini sebagai `menunggu`):
+   ```bash
+   {SKILL_DIR}/scripts/jalankan repurpose simpan <ID> <<'JSON'
+   {"utas": {"posts": [...]}, "carousel": {...}, "reels": {...}, "newsletter": {...}}
+   JSON
+   ```
+   `GAGAL VALIDASI` → perbaiki dan simpan ulang. Bila `rp1` hari ini sudah terposting/sedang diposting, simpan
+   ditolak: tawarkan tanggal lain (`--tanggal YYYY-MM-DD`). Draf `rp1` lain yang masih menunggu akan **diganti**;
+   sebutkan itu ke pemilik.
+5. Kirim ke Telegram (utas, skrip Reels, newsletter sebagai berkas `.md`, lalu pratinjau carousel + tombol):
+   ```bash
+   {SKILL_DIR}/scripts/jalankan repurpose kirim <ID>
+   ```
+   Tombol carousel ditangani **Mode 9 langkah B** (`✅ Setuju rp1` dst.).
+6. `repurpose daftar` menampilkan 10 repurpose terakhir (untuk "kirim ulang hasil repurpose kemarin").
 
 ## Aturan keamanan konten
 

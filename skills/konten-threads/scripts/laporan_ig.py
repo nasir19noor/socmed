@@ -30,9 +30,11 @@ POLA = (("Rubrik", "rubrik"), ("Kategori", "kategori"), ("Jam", "jam"), ("Hari",
 # ---------------------------------------------------------------- data dari antrian & API
 
 def slot_akun(akun: str) -> list:
-    """Slot sumber Instagram akun ini, urut jam tayang: [(slot, jam, rubrik)]."""
+    """Slot sumber Instagram akun ini yang bisa direncanakan, urut jam tayang: [(slot, jam, rubrik)]. Slot
+    REPURPOSE tidak ikut (isinya ditentukan pemilik saat meminta)."""
     hasil = [(j["dari"], j["jam"], antrian.RUBRIK[j["dari"]]["nama"])
-             for j in antrian.JADWAL_IG.values() if antrian.AKUN_SLOT[j["dari"]] == akun]
+             for j in antrian.JADWAL_IG.values()
+             if antrian.AKUN_SLOT[j["dari"]] == akun and j["dari"] not in antrian.REPURPOSE]
     return sorted(hasil, key=lambda x: x[1])
 
 

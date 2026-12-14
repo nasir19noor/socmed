@@ -52,8 +52,10 @@ except Exception:  # pragma: no cover
 
 # Jadwal posting otomatis per akun: slot -> jam (WIB).
 JADWAL = {
-    # @lantip.ai.id: 7 slot Threads (jam08…jam20) + 2 slot Berita AI khusus Instagram dengan tinjauan (TINJAU)
-    "bisnis": {**{f"jam{j:02d}": f"{j:02d}:00" for j in range(8, 21, 2)}, "ai1": "12:00", "ai2": "15:00"},
+    # @lantip.ai.id: 7 slot Threads (jam08…jam20) + slot khusus Instagram dengan tinjauan (TINJAU): 2 Berita AI
+    # dan 1 Repurpose
+    "bisnis": {**{f"jam{j:02d}": f"{j:02d}:00" for j in range(8, 21, 2)}, "ai1": "12:00", "ai2": "15:00",
+               "rp1": "17:00"},
     # @nasir19noor: 5 slot harian + 1 slot mingguan per hari (HARI) — 6×/hari
     "utama": {"u09": "09:00", "u1230": "12:30", "u15": "15:00", "u17": "17:00", "u1930": "19:30",
               "usen": "10:30", "usel": "10:30", "urab": "10:30", "ukam": "10:20", "ujum": "09:40",
@@ -108,6 +110,10 @@ RUBRIK = {
             "isi": "carousel berita AI terbaru (≤ 24 jam), berita KEDUA hari ini — berbeda dari ai1 (perusahaan/"
                    "topik lain bila bisa): apa yang terjadi, kenapa penting, dampak/contoh pemakaian, dan apa yang "
                    "perlu diperhatikan; bukan rumor atau bocoran"},
+    # Repurpose (Mode 10, atas permintaan pemilik): carousel dari satu artikel/video YouTube, ditinjau di Telegram.
+    "rp1": {"nama": "Repurpose", "format": "panjang", "visual": "bebas", "wajib": ["sumber"], "ingat": 30,
+            "isi": "carousel yang mengolah ulang satu artikel atau video YouTube yang diminta pemilik: inti gagasan, "
+                   "poin penting, dan pelajarannya dengan kata-kata sendiri (bukan salinan), sumber disebut"},
     # @nasir19noor. boleh_pendek: utas panjang boleh jadi 1 postingan bila bahannya memang sedikit.
     "u09": {"nama": "Berita & Dampak", "format": "panjang", "boleh_pendek": True, "visual": "tanpa",
             "wajib": ["tautan", "sumber"], "ingat": 7,
@@ -181,12 +187,15 @@ JADWAL_IG = {
     "ig10": {"dari": "jam08", "jam": "10:00"},  # Deep Dive     -> carousel
     "ig12": {"dari": "ai1", "jam": "12:00"},    # Berita AI 1   -> carousel, hanya bila disetujui di Telegram
     "ig15": {"dari": "ai2", "jam": "15:00"},    # Berita AI 2   -> carousel, hanya bila disetujui di Telegram
+    "ig17": {"dari": "rp1", "jam": "17:00"},    # Repurpose     -> carousel, hanya bila disetujui di Telegram
     "ig19": {"dari": "jam16", "jam": "19:00"},  # Kisah Nyata   -> carousel
 }
 # Pipeline konten dengan tinjauan: slot khusus Instagram (tidak pernah ke Threads, walau akunnya aktif lagi) yang
 # drafnya dibuat sekaligus oleh satu job pagi (JAM_TINJAU, Mode 9), dikirim ke Telegram dengan tombol
 # Setuju / Revisi / Buang, dan baru diposting di jam JADWAL_IG-nya bila pemilik menyetujui. Bukan slot OTOMATIS.
-TINJAU = ("ai1", "ai2")
+BERITA_AI = ("ai1", "ai2")   # dibuat job pagi "Threads berita AI" (Mode 9) pada JAM_TINJAU
+REPURPOSE = ("rp1",)         # dibuat atas permintaan pemilik (Mode 10, repurpose.py); tanpa job pembuat
+TINJAU = BERITA_AI + REPURPOSE
 JAM_TINJAU = "08:00"
 # Tiap slot sumber hanya untuk satu slot IG (agar jam_tayang tidak ambigu) dan harus slot terjadwal.
 _dari_ig = [j["dari"] for j in JADWAL_IG.values()]
@@ -721,10 +730,10 @@ def cmd_cron_ig(a):
 
 
 def cmd_cron_tinjau(a):
-    """Untuk cron-setup.sh, satu baris job pembuat draf tinjauan (Mode 9), atau kosong bila TINJAU kosong:
-    akun menit jam slot1,slot2,…"""
-    if TINJAU:
-        print(AKUN_SLOT[TINJAU[0]], int(JAM_TINJAU[3:]), int(JAM_TINJAU[:2]), ",".join(TINJAU))
+    """Untuk cron-setup.sh, satu baris job pembuat draf Berita AI (Mode 9), atau kosong bila BERITA_AI kosong:
+    akun menit jam slot1,slot2,… (slot REPURPOSE tidak punya job pembuat: dibuat atas permintaan)"""
+    if BERITA_AI:
+        print(AKUN_SLOT[BERITA_AI[0]], int(JAM_TINJAU[3:]), int(JAM_TINJAU[:2]), ",".join(BERITA_AI))
 
 
 def cmd_ig_ulang(a):
@@ -764,7 +773,8 @@ def baris_jadwal_ig(akun: str) -> list:
         if AKUN_SLOT[dari] != akun:
             continue
         r = RUBRIK[dari]
-        buat = (f"draf {jam_buat(dari)}, tayang bila disetujui di Telegram" if dari in TINJAU else
+        buat = ("draf atas permintaan (repurpose), tayang bila disetujui di Telegram" if dari in REPURPOSE else
+                f"draf {jam_buat(dari)}, tayang bila disetujui di Telegram" if dari in TINJAU else
                 f"dibuat {jam_buat(dari)}" if slot_ig_saja(dari) else "cross-post setelah terposting di Threads")
         hasil.append(f"  {ig} {j['jam']} ← {dari} {r['nama']} {r['format']}, {buat}")
     return hasil

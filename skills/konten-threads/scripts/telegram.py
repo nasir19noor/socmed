@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pratinjau draf Berita AI (slot tinjauan, antrian.TINJAU) ke Telegram dengan tombol Setuju / Revisi / Buang.
+"""Pratinjau draf tinjauan (antrian.TINJAU: Berita AI ai1/ai2, Repurpose rp1) ke Telegram dengan tombol
+Setuju / Revisi / Buang; juga dipakai repurpose.py untuk mengirim teks panjang dan berkas.
 
   jalankan telegram draf [--slot ai1 …] [--tanggal YYYY-MM-DD] [--dry-run]
       Render slide carousel tiap draf yang masih `menunggu`, kirim slide + caption-nya ke Telegram, lalu satu
@@ -9,7 +10,7 @@
 
 Tombolnya papan tombol balasan Telegram (ReplyKeyboardMarkup), bukan tombol inline: menekan "✅ Setuju ai1"
 mengirim teks itu sebagai pesan biasa dari pemilik ke bot, sehingga diterima gateway Hermes dan ditangani agen
-(skill konten-threads Mode 9). Skrip ini hanya MENGIRIM lewat Bot API (sendMediaGroup/sendMessage); ia tidak
+(skill konten-threads Mode 9 langkah B). Skrip ini hanya MENGIRIM lewat Bot API (sendMediaGroup/sendMessage); ia tidak
 membaca pembaruan, jadi tidak berebut getUpdates dengan gateway Hermes.
 
 Env (~/.hermes/.env): TELEGRAM_BOT_TOKEN (bot Telegram Hermes), THREADS_TELEGRAM (chat id pemilik).
@@ -21,6 +22,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+import mimetypes
 import uuid
 from pathlib import Path
 
@@ -41,6 +43,10 @@ def env(nama: str) -> str:
     return nilai
 
 
+def jenis_berkas(p) -> str:
+    return mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+
+
 def multipart(kolom: dict, berkas: dict) -> tuple:
     """(body, content-type) multipart/form-data. kolom: nama -> teks; berkas: nama -> Path."""
     batas = uuid.uuid4().hex
@@ -49,7 +55,7 @@ def multipart(kolom: dict, berkas: dict) -> tuple:
         bagian.append(f'--{batas}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     for k, p in berkas.items():
         bagian.append(f'--{batas}\r\nContent-Disposition: form-data; name="{k}"; filename="{Path(p).name}"\r\n'
-                      f'Content-Type: image/jpeg\r\n\r\n'.encode() + Path(p).read_bytes() + b"\r\n")
+                      f'Content-Type: {jenis_berkas(p)}\r\n\r\n'.encode() + Path(p).read_bytes() + b"\r\n")
     bagian.append(f"--{batas}--\r\n".encode())
     return b"".join(bagian), f"multipart/form-data; boundary={batas}"
 
@@ -81,6 +87,31 @@ def potong(teks: str, batas: int) -> str:
     return teks if len(teks) <= batas else teks[:batas - 1].rstrip() + "…"
 
 
+def pecah(teks: str, batas: int = BATAS_PESAN) -> list:
+    """Teks panjang → potongan ≤ batas, dipotong di batas paragraf/baris bila bisa."""
+    hasil, sisa = [], teks.strip()
+    while len(sisa) > batas:
+        potong_di = max(sisa.rfind("\n\n", 0, batas), sisa.rfind("\n", 0, batas))
+        if potong_di < batas // 2:
+            potong_di = batas
+        hasil.append(sisa[:potong_di].rstrip())
+        sisa = sisa[potong_di:].lstrip()
+    return hasil + ([sisa] if sisa else [])
+
+
+def kirim_teks(chat: str, teks: str) -> int:
+    """Kirim teks (dipecah bila > 4096 karakter). Mengembalikan jumlah pesan."""
+    bagian = pecah(teks)
+    for b in bagian:
+        api("sendMessage", {"chat_id": chat, "text": b, "link_preview_options": {"is_disabled": True}})
+    return len(bagian)
+
+
+def kirim_dokumen(chat: str, path, caption: str = "") -> None:
+    api("sendDocument", {"chat_id": chat, "document": "attach://berkas", "caption": potong(caption, BATAS_CAPTION)},
+        {"berkas": Path(path)})
+
+
 def papan_tombol(slot: list) -> dict:
     """ReplyKeyboardMarkup: satu baris per draf (Setuju / Revisi / Buang)."""
     return {"keyboard": [[{"text": f"{ikon} {kata} {s}"} for ikon, kata in AKSI] for s in slot],
@@ -95,7 +126,7 @@ def menunggu(tanggal: str) -> list:
 
 
 def teks_draf(slot: str, o: dict, teks_caption: str, n_slide: int) -> str:
-    kepala = (f"📝 Draf {slot} — {o.get('topik', '')}\n"
+    kepala = (f"📝 Draf {slot} ({antrian.RUBRIK[slot]['nama']}) — {o.get('topik', '')}\n"
               f"Tayang Instagram {antrian.jam_tayang(slot)} WIB ({antrian.ig_dari(slot)}) bila disetujui · "
               f"carousel {n_slide} slide\n\nCaption:\n")
     return kepala + potong(teks_caption, BATAS_PESAN - len(kepala))
@@ -135,11 +166,11 @@ def kirim_draf(slot: str, tanggal: str, chat: str, dry: bool) -> None:
 def kirim_tombol(tanggal: str, chat: str, dry: bool) -> int:
     sisa = menunggu(tanggal)
     if sisa:
-        teks = ("Tinjau draf Berita AI hari ini: tekan Setuju, Revisi, atau Buang untuk "
+        teks = ("Tinjau draf hari ini: tekan Setuju, Revisi, atau Buang untuk "
                 + ", ".join(sisa) + ". Draf yang tidak disetujui sampai jam tayangnya tidak diposting.")
         markup = papan_tombol(sisa)
     else:
-        teks, markup = "Semua draf Berita AI hari ini sudah ditinjau.", {"remove_keyboard": True}
+        teks, markup = "Semua draf hari ini sudah ditinjau.", {"remove_keyboard": True}
     if dry:
         print(f"[DRY-RUN] tombol: {json.dumps(markup, ensure_ascii=False)}\n{teks}")
     else:

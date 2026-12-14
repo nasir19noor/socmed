@@ -12,9 +12,13 @@
 >    `~/.hermes/skills/konten-threads/referensi/contoh-postingan.md` (contoh gaya pemilik, hanya ada di server).
 > 5. Daftarkan self-hosted runner dengan label **`contabo-2-hermes`** (lihat *Deploy otomatis*), lalu jalankan
 >    **Actions → Deploy konten-threads → Run workflow** dengan **reset_cron** dicentang.
-> 6. Cek: `hermes skills list | grep konten-threads`, `hermes cron list` (9 job "Threads …"),
+> 6. Cek: `hermes skills list | grep konten-threads`, `hermes cron list` (10 job "Threads …"),
 >    `jalankan sapa --dry-run`, `jalankan post_instagram --dari jam08 --dry-run`.
 
+> ⚠️ **Setelah merge "Repurpose" ke `main`:** pasang `yt-dlp` di venv (untuk video YouTube, lihat langkah 2), lalu
+> Run workflow dengan **reset_cron** sekali (job baru "Threads instagram ig17"). Setelah reset ada **10 job**. Lihat
+> *Repurpose*.
+>
 > ⚠️ **Setelah merge "Laporan performa + rencana konten" ke `main`:** Run workflow dengan **reset_cron** sekali agar
 > job laporan mingguan memakai prompt baru (menyusun dan menyimpan rencana minggu depan).
 >
@@ -46,6 +50,7 @@ permanen oleh Threads). Konten tetap dibuat OTOMATIS, tanpa usulan, tetapi hanya
 jam Instagram             cron "instagram" → diposting ke Instagram @lantip.ai.id → tautan ke Telegram
 Sebelum tayang Anda bisa "skip 08" / "revisi 08 1: ..." / "ganti topik 16" (dari nomor pemilik)
 08.00 WIB setiap hari     cron "berita AI" → 2 draf Berita AI → Telegram dengan tombol Setuju/Revisi/Buang
+kapan saja                "repurpose <url>" → utas + carousel (tombol, tayang 17.00) + skrip Reels + newsletter → Telegram
 Minggu 21.00 WIB          cron "laporan"   → laporan performa Instagram (pola 8 minggu) + rencana konten minggu depan → Telegram
 Trigger manual "threads" saat ini tidak bisa memposting ke Threads (tidak ada akun Threads aktif); bot
 menawarkan Instagram untuk konten hari ini. Chat bebas ("analisa tren buku minggu ini") tetap bisa.
@@ -79,7 +84,8 @@ skills/konten-threads/
   scripts/post_instagram.py posting ke Instagram: 1 gambar (rubrik pendek) atau carousel (panjang) (lihat "Instagram")
   templates/carousel.html   slide Instagram 1080×1350
   scripts/sapa.py           sapa pagi WhatsApp ke setiap nomor di allowlist (lihat "Sapa pagi WhatsApp")
-  scripts/telegram.py       pratinjau draf Berita AI ke Telegram + tombol Setuju/Revisi/Buang (lihat "Berita AI")
+  scripts/telegram.py       pratinjau draf (Berita AI, Repurpose) ke Telegram + tombol Setuju/Revisi/Buang
+  scripts/repurpose.py      artikel/video YouTube → utas, carousel, skrip Reels, newsletter (lihat "Repurpose")
 pasang.sh                   memasang skill + mengisi nomor pemilik dari ~/.hermes/.env
 cron-setup.sh               mendaftarkan 9 cron job (2 buat + 1 berita AI + 4 instagram @lantip.ai.id, 1 laporan, 1 sapa pagi); `reset` = hapus job Threads lalu daftarkan ulang
 .github/workflows/deploy.yml  deploy otomatis ke server Hermes (self-hosted runner)
@@ -112,7 +118,7 @@ Jika venv Anda pindah, set `KONTEN_VENV=/lokasi/baru` di `~/.hermes/.env`.
 
 ```bash
 source ~/projects/threads/venv/bin/activate
-pip install playwright
+pip install playwright yt-dlp   # yt-dlp: subtitle video YouTube untuk repurpose
 python -m playwright install chromium
 sudo $(which python) -m playwright install-deps chromium  # sekali saja, pustaka sistem untuk Chromium di Linux
 deactivate
@@ -233,6 +239,7 @@ Bot lalu mengirim 2 opsi. Balas `OK 1` untuk menyetujui, dan konten akan diposti
 | `analisa tren teknologi minggu ini` | ringkasan + ide konten |
 | `threads laporan` / `threads laporan @bisnis` | laporan performa + rencana minggu depan sekarang (saat ini Instagram saja) |
 | `rencana minggu ini?` / `ganti rencana Rabu jam16 jadi …` | lihat / ubah rencana konten (hasilnya di Telegram) |
+| `repurpose <url artikel / video YouTube>` | utas + carousel + skrip Reels + newsletter (hasilnya di Telegram; juga bisa diminta dari Telegram) |
 | `sapa pagi sekarang` | `jalankan sapa` sekali; ringkasannya dikirim ke Telegram (nomor yang sudah disapa hari ini dilewati) |
 
 Draf **Berita AI** (`ai1`, `ai2`) ditinjau di **Telegram**, bukan WhatsApp: tombol `✅ Setuju ai1`, `✏️ Revisi ai1`,
@@ -270,6 +277,7 @@ menyetujui drafnya di Telegram; dua lainnya otomatis. Kisah Fiktif (`jam10`), Fu
 | `ig10` | 10.00 | `jam08` | Deep Dive | carousel (panjang) | 09.00 |
 | `ig12` | 12.00 | `ai1` | Berita AI (perlu Setuju di Telegram) | carousel (panjang) | draf 08.00 |
 | `ig15` | 15.00 | `ai2` | Berita AI (perlu Setuju di Telegram) | carousel (panjang) | draf 08.00 |
+| `ig17` | 17.00 | `rp1` | Repurpose (perlu Setuju di Telegram) | carousel (panjang) | saat diminta |
 | `ig19` | 19.00 | `jam16` | Kisah Nyata | carousel (panjang) | 18.00 |
 
 Jam pembuatan = jam IG dikurangi 60 menit (panjang) atau 30 menit (pendek), dari `antrian.jam_buat`; draf Berita AI
@@ -375,25 +383,25 @@ menit_buat jam_buat format`, mis. `bisnis ig10 jam08 0 10 0 9 panjang`; `- -` = 
 
 Dipakai saat pindah versi, atau bila daftar job di server tidak lagi cocok dengan repo (mis. job buatan tangan).
 Job yang namanya diawali **"Threads "** dihapus semua (termasuk job dari versi lama, mis. "Threads posting jam08"),
-lalu **9 job** didaftarkan ulang:
+lalu **10 job** didaftarkan ulang:
 
 | Job | Jumlah | Jam (WIB) |
 |---|---|---|
 | `Threads sapa pagi` | 1 | setiap hari 07.00 |
 | `Threads berita AI` | 1 | 08.00 (draf `ai1` + `ai2` → Telegram) |
 | `Threads buat jam08` / `jam16` | 2 | 09.00 / 18.00 |
-| `Threads instagram ig10` / `ig12` / `ig15` / `ig19` | 4 | 10.00 / 12.00 / 15.00 / 19.00 |
+| `Threads instagram ig10` / `ig12` / `ig15` / `ig17` / `ig19` | 5 | 10.00 / 12.00 / 15.00 / 17.00 / 19.00 |
 | `Threads laporan mingguan` | 1 | Minggu 21.00 |
 
 Nama job tetap diawali "Threads " agar `reset` bisa menghapusnya (termasuk "Threads sapa pagi", walau isinya
 WhatsApp). Job buat dan instagram sebuah slot hanya didaftarkan
 bila `IG_ACCESS_TOKEN_BISNIS` dan `IG_USER_ID_BISNIS` ada di `~/.hermes/.env`; bila tidak, keduanya dilewati dan
-nama variabel yang kurang dicetak (tanpa IG: 2 job, laporan dan sapa pagi; job berita AI juga dilewati). Sebelumnya 6 job
-(tanpa Berita AI), sebelum itu 5 job (tanpa sapa pagi), sebelum itu
+nama variabel yang kurang dicetak (tanpa IG: 2 job, laporan dan sapa pagi; job berita AI juga dilewati). Sebelumnya 9 job
+(tanpa Repurpose), 6 job (tanpa Berita AI), sebelum itu 5 job (tanpa sapa pagi), sebelum itu
 11 job (5 buat + 5 instagram + 1), dan sebelum itu lagi
 17 job (bisnis 7 buat + 7 posting, Instagram 2, laporan 1). Bila akun diaktifkan lagi di Threads: hanya `bisnis` =
-21 job (7 buat + 7 posting + 2 instagram cross-post + berita AI + 2 instagram Berita AI + laporan + sapa pagi),
-kedua akun = 45 (`ai1`/`ai2` tetap khusus Instagram). Job cron Hermes lain (yang namanya tidak diawali "Threads ") tidak disentuh.
+22 job (7 buat + 7 posting + 2 instagram cross-post + berita AI + 3 instagram tinjauan + laporan + sapa pagi),
+kedua akun = 46 (`ai1`/`ai2`/`rp1` tetap khusus Instagram). Job cron Hermes lain (yang namanya tidak diawali "Threads ") tidak disentuh.
 
 - **Dari GitHub:** **Actions → Deploy konten-threads → Run workflow**, centang **reset_cron**, lalu Run. Skill
   dipasang dulu, kemudian cron di-reset; ringkasannya tampil di halaman run.
@@ -533,7 +541,7 @@ dipublikasikan.
    `antrian.AKUN_IG` (`bisnis`).
 6. Reset cron (**Actions → Deploy konten-threads → Run workflow** dengan **reset_cron**): job "Threads buat" dan
    "Threads instagram" tiap slot (dan "Threads berita AI") hanya didaftarkan bila kedua variabel IG di atas sudah
-   terisi (9 job; tanpa IG 2 job, yaitu laporan mingguan dan sapa pagi).
+   terisi (10 job; tanpa IG 2 job, yaitu laporan mingguan dan sapa pagi).
 
 **Token:** bila `--cek` menunjukkan token berakhir (mis. 60 hari), isi `IG_APP_ID` dan `IG_APP_SECRET` (App settings
 → Basic) lalu `jalankan post_instagram --refresh-token --akun bisnis`, atau buat token baru di dashboard.
@@ -580,6 +588,33 @@ IG `bisnis` sudah terisi (lihat *Instagram*), lalu deploy dengan **reset_cron**.
 
 Mengubah jam tayang: `JADWAL_IG` (`ig12`/`ig15`) dan `JAM_TINJAU` di `antrian.py`, lalu reset cron. `antrian status`
 menampilkan mis. `- ai1 (12:00 WIB, Instagram ig12): [bisnis] menunggu persetujuan Telegram (<topik>)`.
+
+## Repurpose — satu artikel/video jadi empat konten
+
+Kirim ke bot (WhatsApp dari nomor pemilik, atau chat Telegram pemilik): **`repurpose <url>`** (juga "olah <url>",
+"jadikan konten <url>"). URL boleh artikel atau video YouTube. Hasilnya dikirim ke **Telegram** (Mode 10):
+
+| Keluaran | Bentuk | Tayang? |
+|---|---|---|
+| 🧵 Utas Threads | 3–10 postingan (≤ 500 karakter), URL sumber di akhir | **Tidak** — Threads nonaktif; teks siap salin |
+| 📸 Carousel Instagram | 4–7 slide, pratinjau slide + tombol Setuju/Revisi/Buang | **Ya, bila disetujui**: slot `rp1`, 17.00 WIB (langsung bila disetujui setelah 17.00) |
+| 🎬 Skrip Reels | 15–90 detik: adegan (waktu, visual, narasi, teks di layar) + caption | **Tidak** — skrip untuk direkam sendiri |
+| 📰 Newsletter | subjek, pratinjau, isi Markdown (berkas `.md`) | **Tidak** — tempel ke layanan newsletter Anda |
+
+Cara kerja: `jalankan repurpose ambil <url>` mengambil teks sumber — artikel dari HTML (pustaka standar; hanya host
+publik, maks 5 MB), video YouTube dari subtitle (manual atau otomatis, bahasa Indonesia lalu Inggris) lewat
+**yt-dlp** di venv. Halaman yang butuh JavaScript/berbayar atau video tanpa subtitle: agen membaca sumbernya dengan
+alatnya sendiri lalu mengirim teksnya (`--judul … < teks`). Claude menulis keempat keluaran dengan kata-kata sendiri
+(bukan salinan; kutipan pendek saja; angka hanya dari sumber; sumber selalu disebut), lalu `repurpose simpan`
+memvalidasinya (panjang, URL sumber di setiap keluaran, aturan rubrik, tanpa ayat/hadis) dan memasukkan carousel ke
+antrian `rp1` hari ini sebagai `menunggu`; `repurpose kirim` mengirim semuanya ke Telegram.
+
+- **Satu carousel repurpose per hari** (slot `rp1`). Permintaan kedua di hari yang sama mengganti draf yang masih
+  menunggu; bila `rp1` hari itu sudah tayang, carousel dijadwalkan ke tanggal lain (`--tanggal`).
+- Data di `~/.hermes/konten-threads/repurpose/<YYYY-MM-DD-NN>/` (`sumber.json`, `hasil.json`, `utas.md`,
+  `reels.md`, `newsletter.md`). `jalankan repurpose daftar` = 10 terakhir.
+- Revisi carousel lewat tombol **Revisi rp1**; minta perubahan utas/Reels/newsletter dengan pesan biasa.
+- Gunakan untuk konten yang boleh Anda olah ulang (tulisan/video sendiri, atau rangkuman dengan sumber yang disebut).
 
 ## Deploy otomatis (GitHub Actions)
 
@@ -654,8 +689,8 @@ Tanpa sebutan akun, konten untuk `utama`, atau akun aktif pertama bila `utama` n
   tidak pernah terposting dua kali walau perintahnya dijalankan ulang atau job cron-nya dobel. Jika posting terhenti
   setelah sebagian utas terbit, statusnya `gagal` dan tidak diulang otomatis: cek di Threads, lalu balas `OK <kode> 1`
   untuk posting ulang. Instagram memakai kunci yang sama (`ig.status = memposting`, lihat *Instagram*). Cek job
-  dobel: `hermes cron list | grep -c "Threads instagram"` harus 4, `grep -c "Threads sapa pagi"` harus 1,
-  `grep -c "Threads berita AI"` harus 1, dan `grep -c "Threads posting"` harus 0 (total job Threads 9).
+  dobel: `hermes cron list | grep -c "Threads instagram"` harus 5, `grep -c "Threads sapa pagi"` harus 1,
+  `grep -c "Threads berita AI"` harus 1, dan `grep -c "Threads posting"` harus 0 (total job Threads 10).
 - Log sapa pagi: `~/.hermes/konten-threads/sapa/` (satu file JSON per hari; tidak tersentuh deploy).
 - Laporan: `~/.hermes/konten-threads/laporan/` (tidak tersentuh deploy; cadangkan bersama `~/.hermes`).
 - Ubah gaya tulisan di `referensi/gaya-bahasa.md`, sumber di `referensi/sumber-tren.md`, warna/desain di `templates/visual.html`

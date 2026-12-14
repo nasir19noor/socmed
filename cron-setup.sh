@@ -9,14 +9,15 @@
 #     ig10 10.00 <- jam08 Deep Dive (panjang, carousel; dibuat 09.00, otomatis)
 #     ig12 12.00 <- ai1 Berita AI (carousel; draf 08.00, tayang hanya bila disetujui di Telegram)
 #     ig15 15.00 <- ai2 Berita AI (carousel; draf 08.00, tayang hanya bila disetujui di Telegram)
+#     ig17 17.00 <- rp1 Repurpose (carousel; draf atas permintaan pemilik, tayang hanya bila disetujui)
 #     ig19 19.00 <- jam16 Kisah Nyata (panjang, carousel; dibuat 18.00, otomatis)
-#     -> 2 job buat (Mode 6) + 1 job berita AI (Mode 9, membuat kedua draf) + 4 job instagram (Mode 7)
+#     -> 2 job buat (Mode 6) + 1 job berita AI (Mode 9, membuat kedua draf) + 5 job instagram (Mode 7)
 #     hanya bila IG_ACCESS_TOKEN[_AKUN] dan IG_USER_ID[_AKUN] ada di ~/.hermes/.env
 #     (rubrik lain - Kisah Fiktif, Fun Fact, Kutipan Tokoh, Tips & Trik, Berita - tidak dipublikasikan)
 #   laporan performa mingguan + rencana konten minggu depan, Minggu 21.00         -> 1
 #   sapa pagi 07.00 setiap hari: `jalankan sapa` mengirim "[LANTIP] Selamat pagi, ada yang bisa dibantu"
 #     ke setiap nomor di WHATSAPP_ALLOWED_USERS (dibaca tiap pagi; sekali per nomor per hari) -> 1
-# Total 9 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 berita AI + 1 per slot Instagram
+# Total 10 job (2 per slot Threads aktif + 1 buat per slot khusus Instagram + 1 berita AI + 1 per slot Instagram
 # + 1 + 1).
 # Slot, jam, dan format dibaca dari antrian.py (`antrian.py cron-tabel` dan `antrian.py cron-ig`), satu sumber
 # dengan antrian.JADWAL / JADWAL_IG / RUBRIK / jam_buat. Slot Instagram dari akun yang masih aktif di Threads
